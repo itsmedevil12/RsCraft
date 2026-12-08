@@ -85,6 +85,47 @@ impl LightChunk {
         self.get(LightKind::Block, x, y, z)
     }
 
+    /// Light at a 1.8 chunk-local flat [`index`], without a coordinate check.
+    #[inline]
+    pub(crate) fn get_index(&self, kind: LightKind, i: usize) -> u8 {
+        get_nibble(self.buffer(kind), i)
+    }
+
+    /// Write light at a 1.8 chunk-local flat [`index`].
+    #[inline]
+    pub(crate) fn set_index(&mut self, kind: LightKind, i: usize, value: u8) {
+        set_nibble(self.buffer_mut(kind), i, value);
+    }
+
+    /// Fill one 16x16x16 section (2,048 nibble bytes) with one value.
+    pub(crate) fn fill_section(&mut self, kind: LightKind, section: usize, value: u8) {
+        const BYTES_PER_SECTION: usize = (16 * 16 * 16) / 2;
+        let value = (value & 0x0F) | ((value & 0x0F) << 4);
+        let start = section * BYTES_PER_SECTION;
+        if start + BYTES_PER_SECTION <= NIBBLE_BYTES {
+            self.buffer_mut(kind)[start..start + BYTES_PER_SECTION].fill(value);
+        }
+    }
+
+    /// Fill a vertical range of one column with one value.
+    pub(crate) fn fill_column_range(
+        &mut self,
+        kind: LightKind,
+        x: usize,
+        z: usize,
+        y0: i32,
+        y1: i32,
+        value: u8,
+    ) {
+        if y0 > y1 || y0 < 0 || y1 >= CHUNK_HEIGHT as i32 {
+            return;
+        }
+        let buf = self.buffer_mut(kind);
+        for y in y0..=y1 {
+            set_nibble(buf, index(x, y as usize, z), value);
+        }
+    }
+
     /// The raw sky nibble array, for a future renderer or a test fixture.
     pub fn sky_nibbles(&self) -> &[u8] {
         &self.sky

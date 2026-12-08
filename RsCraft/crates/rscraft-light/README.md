@@ -86,22 +86,51 @@ cargo test -p rscraft-light
 ## Benchmark
 
 `benches/light.rs` is a dependency-free `harness = false` binary (the workspace
-has no criterion). It builds a 5×5 chunk, 128-high region and measures:
+has no criterion). It builds a 5×5 chunk, 128-high region and measures, after
+the performance pass:
 
-| Case | Result on this machine |
-|---|---|
-| `relight_all`, 25 chunks | ~228 ms / run, ~9.1 ms per chunk |
-| `on_block_changed`, random place/break | ~161 µs / edit, ~6,200 edits/s |
-| break + replace grass (opens a sky column) | ~43 µs / round trip |
+| Case | Before | After | Speed-up |
+|---|---|---|---|
+| `relight_all`, 25 chunks | 227.9 ms | **7.84 ms** | 29.1× |
+| per chunk | 9.12 ms | **0.31 ms** | 29.4× |
+| `on_block_changed`, random place/break | 161.3 µs | **11.8 µs** | 13.6× |
+| edits/s | 6,198 | **84,428** | 13.6× |
+| break + replace grass (opens a sky column) | 42.7 µs | **3.78 µs** | 11.3× |
 
 ```sh
 cargo bench -p rscraft-light
 ```
 
-The full relight is the deliberately simple reference path: it seeds every
-column and every emitter and pushes every lit cell. A production initial light
-could scan for boundaries only; the incremental path is the one that runs during
-play.
+### What made it faster
+
+* **Chunk-indexed arrays.** Chunks live in a `Vec` and queue entries carry a
+  chunk index and a 1.8 local block index. The inner loop addresses light and
+  opacity directly; only a border crossing consults `ChunkPos -> usize`, and
+  those writes are deferred until the current chunk's borrow ends.
+* **Cached opacity and emission.** Each chunk reads its block data once per
+  relight (`block_light`, one lookup per block) instead of calling back into the
+  world for every neighbour.
+* **Column tops.** `LightBlocks::column_top` reports the highest light-relevant
+  Y per column. The relight fills whole empty sections above the terrain with
+  one `fill`, scans only the occupied part of each column, and queues a sky cell
+  only when a horizontal neighbour could actually use it (a flat world queues
+  one cell per column instead of the whole column).
+* **Reused queues.** The seeding, removal and addition queues are engine fields
+  cleared per call, not `VecDeque`s allocated per relight.
+
+Callgrind on a single 25-chunk relight: 2.288 G instructions before, 0.166 G
+after (13.8× fewer); the top costs are now the world construction and the
+one-time block-cache read, not the flood fill (`propagate` is 5.8%).
+
+## Worker threads
+
+`LightEngine` and `LightChunk` are `Send + Sync` (checked by a test). To move
+lighting off the main thread, `LightEngine::bake_chunk(world, cx, cz)` lights one
+chunk in a temporary engine over its loaded 3×3 halo and returns a `LightChunk`
+that the main thread can install; `tests/incremental_vs_full.rs` bakes a whole
+3×3 region in parallel with `std::thread::scope` and checks every result against
+a full relight. The engine itself has no globals or shared mutable state, so it
+can also simply be moved to a worker and `relight_all` called there.
 
 ## Limits and notes
 

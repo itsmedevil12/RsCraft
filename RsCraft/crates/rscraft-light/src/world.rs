@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use rscraft_world::chunk::index;
 use rscraft_world::world::local;
-use rscraft_world::{CHUNK_HEIGHT, CHUNK_SIZE, ChunkPos, World};
+use rscraft_world::{CHUNK_HEIGHT, CHUNK_SECTIONS, CHUNK_SIZE, ChunkPos, World};
 
 /// What the light engine needs to know about the world.
 ///
@@ -42,6 +42,36 @@ pub trait LightBlocks {
     fn max_y(&self) -> i32 {
         CHUNK_HEIGHT as i32 - 1
     }
+
+    /// Block id, opacity and emission in one call.
+    ///
+    /// The engine's chunk cache calls this once per block; implementations
+    /// should override it so the three values come from one lookup.
+    fn block_light(&self, x: i32, y: i32, z: i32) -> Option<(u16, u8, u8)> {
+        self.block(x, y, z).map(|id| {
+            (
+                id,
+                self.opacity(x, y, z).min(15),
+                self.emission(x, y, z).min(15),
+            )
+        })
+    }
+
+    /// The highest Y in this column that has a block affecting light
+    /// (opacity > 0 or emission > 0), or `None` when the column has neither.
+    ///
+    /// The default scans downward. Implementations should override it so the
+    /// engine can skip the empty sections above the terrain.
+    fn column_top(&self, x: i32, z: i32) -> Option<i32> {
+        let mut y = self.max_y();
+        while y >= self.min_y() {
+            if self.opacity(x, y, z) > 0 || self.emission(x, y, z) > 0 {
+                return Some(y);
+            }
+            y -= 1;
+        }
+        None
+    }
 }
 
 /// A dense, all-air world built chunk by chunk.
@@ -60,15 +90,39 @@ struct SimpleChunk {
     blocks: Vec<u16>,
     opacity: Vec<u8>,
     emission: Vec<u8>,
+    /// Highest light-relevant Y per column, or `min_y - 1` when empty.
+    column_top: Vec<i16>,
 }
 
 impl SimpleChunk {
-    fn new() -> Self {
+    fn new(min_y: i32) -> Self {
         let volume = CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE;
         Self {
             blocks: vec![0; volume],
             opacity: vec![0; volume],
             emission: vec![0; volume],
+            column_top: vec![(min_y - 1) as i16; CHUNK_SIZE * CHUNK_SIZE],
+        }
+    }
+
+    /// Keep the per-column top correct after a cell changed.
+    fn update_top(&mut self, i: usize, lx: usize, lz: usize, y: i32, min_y: i32) {
+        let col = (lz << 4) | lx;
+        let relevant = self.opacity[i] > 0 || self.emission[i] > 0;
+        if relevant {
+            if (y as i16) > self.column_top[col] {
+                self.column_top[col] = y as i16;
+            }
+        } else if (y as i16) == self.column_top[col] {
+            let mut ny = y - 1;
+            while ny >= min_y {
+                let ni = index(lx, ny as usize, lz);
+                if self.opacity[ni] > 0 || self.emission[ni] > 0 {
+                    break;
+                }
+                ny -= 1;
+            }
+            self.column_top[col] = ny as i16;
         }
     }
 }
@@ -92,7 +146,7 @@ impl SimpleWorld {
     /// Add an all-air chunk.
     pub fn add_chunk(&mut self, cx: i32, cz: i32) -> &mut Self {
         self.chunks
-            .insert(ChunkPos::new(cx, cz), SimpleChunk::new());
+            .insert(ChunkPos::new(cx, cz), SimpleChunk::new(self.min_y));
         self
     }
 
@@ -117,6 +171,8 @@ impl SimpleWorld {
         emission: u8,
     ) -> &mut Self {
         let i = self.slot(x, y, z);
+        let (lx, lz) = (local(x), local(z));
+        let min_y = self.min_y;
         let chunk = self
             .chunks
             .get_mut(&ChunkPos::of(x, z))
@@ -124,6 +180,7 @@ impl SimpleWorld {
         chunk.blocks[i] = (id << 4) | (u16::from(meta) & 0x0F);
         chunk.opacity[i] = opacity.min(15);
         chunk.emission[i] = emission.min(15);
+        chunk.update_top(i, lx, lz, y, min_y);
         self
     }
 
@@ -135,20 +192,28 @@ impl SimpleWorld {
     /// Change only the light opacity.
     pub fn set_opacity(&mut self, x: i32, y: i32, z: i32, opacity: u8) -> &mut Self {
         let i = self.slot(x, y, z);
-        self.chunks
+        let (lx, lz) = (local(x), local(z));
+        let min_y = self.min_y;
+        let chunk = self
+            .chunks
             .get_mut(&ChunkPos::of(x, z))
-            .expect("set_opacity needs a loaded chunk")
-            .opacity[i] = opacity.min(15);
+            .expect("set_opacity needs a loaded chunk");
+        chunk.opacity[i] = opacity.min(15);
+        chunk.update_top(i, lx, lz, y, min_y);
         self
     }
 
     /// Change only the emission.
     pub fn set_emission(&mut self, x: i32, y: i32, z: i32, emission: u8) -> &mut Self {
         let i = self.slot(x, y, z);
-        self.chunks
+        let (lx, lz) = (local(x), local(z));
+        let min_y = self.min_y;
+        let chunk = self
+            .chunks
             .get_mut(&ChunkPos::of(x, z))
-            .expect("set_emission needs a loaded chunk")
-            .emission[i] = emission.min(15);
+            .expect("set_emission needs a loaded chunk");
+        chunk.emission[i] = emission.min(15);
+        chunk.update_top(i, lx, lz, y, min_y);
         self
     }
 
@@ -203,6 +268,21 @@ impl LightBlocks for SimpleWorld {
         self.chunks.get(&ChunkPos::of(x, z)).map_or(0, |chunk| {
             chunk.emission[index(local(x), y as usize, local(z))]
         })
+    }
+
+    fn block_light(&self, x: i32, y: i32, z: i32) -> Option<(u16, u8, u8)> {
+        if y < self.min_y || y > self.max_y {
+            return None;
+        }
+        let chunk = self.chunks.get(&ChunkPos::of(x, z))?;
+        let i = index(local(x), y as usize, local(z));
+        Some((chunk.blocks[i], chunk.opacity[i], chunk.emission[i]))
+    }
+
+    fn column_top(&self, x: i32, z: i32) -> Option<i32> {
+        let chunk = self.chunks.get(&ChunkPos::of(x, z))?;
+        let top = chunk.column_top[(local(z) << 4) | local(x)] as i32;
+        (top >= self.min_y).then_some(top)
     }
 
     fn loaded_chunks(&self) -> Vec<ChunkPos> {
@@ -289,6 +369,36 @@ impl LightBlocks for World {
         self.chunks()
             .map(|chunk| ChunkPos::new(chunk.x(), chunk.z()))
             .collect()
+    }
+
+    fn block_light(&self, x: i32, y: i32, z: i32) -> Option<(u16, u8, u8)> {
+        if y < 0 || y >= CHUNK_HEIGHT as i32 {
+            return None;
+        }
+        let chunk = self.chunk(ChunkPos::of(x, z))?;
+        let block = chunk.get(local(x), y as usize, local(z));
+        let id = block.id();
+        Some((block.raw(), opacity_of(id), emission_of(id)))
+    }
+
+    fn column_top(&self, x: i32, z: i32) -> Option<i32> {
+        let chunk = self.chunk(ChunkPos::of(x, z))?;
+        let (lx, lz) = (local(x), local(z));
+        // Sections are the unit of emptiness: skip whole 16^3 sections that
+        // hold no blocks at all, then scan the top occupied one.
+        for section in (0..CHUNK_SECTIONS).rev() {
+            if chunk.section_is_empty(section) {
+                continue;
+            }
+            let start = section * 16;
+            for y in (start..start + 16).rev() {
+                let id = chunk.get(lx, y, lz).id();
+                if opacity_of(id) > 0 || emission_of(id) > 0 {
+                    return Some(y as i32);
+                }
+            }
+        }
+        None
     }
 }
 

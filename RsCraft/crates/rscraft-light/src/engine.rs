@@ -20,28 +20,27 @@
 //!   the boundaries of the hole and the new block's own emission.
 //! * Queues and storage use world coordinates, so a flood fill walks into the
 //!   neighbouring chunk when it is loaded.
+//!
+//! # Performance
+//!
+//! The flood fill works on chunk-indexed arrays, not a map lookup per cell:
+//! chunks live in a `Vec` and two chunks are addressed by index, with a single
+//! `ChunkPos -> usize` lookup only when a queue entry crosses a border. Each
+//! chunk caches its own opacity and emission bytes (built once per relight), so
+//! the inner loop never calls back into the world. Columns report their highest
+//! light-relevant block, which lets the relight fill whole empty sections above
+//! the terrain with one `fill`, skip queueing cells that no neighbour can use,
+//! and drop the empty part of the sky column scan. The queues are engine fields
+//! and are cleared rather than reallocated.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet};
 
 use rscraft_world::world::local;
 use rscraft_world::{CHUNK_HEIGHT, CHUNK_SIZE, ChunkPos};
 
 use crate::LightKind;
-use crate::storage::LightChunk;
+use crate::storage::{CHUNK_BLOCKS, LightChunk, index as block_index};
 use crate::world::LightBlocks;
-
-/// The six orthogonal neighbours, the only directions light moves.
-const NEIGHBOURS: [(i32, i32, i32); 6] = [
-    (0, -1, 0),
-    (0, 1, 0),
-    (-1, 0, 0),
-    (1, 0, 0),
-    (0, 0, -1),
-    (0, 0, 1),
-];
-
-type Pos = (i32, i32, i32);
-type Queue = VecDeque<Pos>;
 
 #[derive(Clone, Copy, Debug)]
 struct Bounds {
@@ -57,18 +56,115 @@ impl Bounds {
         }
     }
 
+    #[inline]
     fn contains_y(self, y: i32) -> bool {
         (self.min_y..=self.max_y).contains(&y)
     }
 }
 
+/// One flood-fill queue entry: a chunk index, a 1.8 local block index, and the
+/// light level at the time it was queued.
+#[derive(Clone, Copy, Debug)]
+struct QItem {
+    chunk: u32,
+    index: u32,
+    level: u8,
+}
+
+impl QItem {
+    #[inline]
+    fn new(chunk: usize, index: usize, level: u8) -> Self {
+        Self {
+            chunk: chunk as u32,
+            index: index as u32,
+            level,
+        }
+    }
+}
+
+/// A pending write into a neighbouring chunk, applied after the current chunk's
+/// borrow is released.
+#[derive(Clone, Copy, Debug)]
+struct Cross {
+    chunk: u32,
+    index: u32,
+    level: u8,
+}
+
+/// Per-chunk light plus the block data the flood fill needs, cached once.
+struct ChunkData {
+    pos: ChunkPos,
+    light: LightChunk,
+    /// Light opacity per 1.8 local index (0..=15).
+    opacity: Box<[u8]>,
+    /// Emission per 1.8 local index (0..=15).
+    emission: Box<[u8]>,
+    /// Highest light-relevant Y per column, or `min_y - 1`.
+    column_top: [i16; 256],
+    /// Highest light-relevant Y in the whole chunk.
+    top_y: i32,
+}
+
+impl ChunkData {
+    fn empty(pos: ChunkPos, bounds: Bounds) -> Self {
+        Self {
+            pos,
+            light: LightChunk::new(),
+            opacity: vec![0; CHUNK_BLOCKS].into_boxed_slice(),
+            emission: vec![0; CHUNK_BLOCKS].into_boxed_slice(),
+            column_top: [(bounds.min_y - 1) as i16; 256],
+            top_y: bounds.min_y - 1,
+        }
+    }
+
+    /// Read the blocks of one chunk into the cache.
+    ///
+    /// Only the Y range at or below each column's top can affect light, so the
+    /// empty sections above the terrain are never read.
+    fn load<W: LightBlocks>(world: &W, pos: ChunkPos, bounds: Bounds) -> Self {
+        let mut data = Self::empty(pos, bounds);
+        let base_x = pos.x * CHUNK_SIZE as i32;
+        let base_z = pos.z * CHUNK_SIZE as i32;
+        for lz in 0..CHUNK_SIZE {
+            for lx in 0..CHUNK_SIZE {
+                let x = base_x + lx as i32;
+                let z = base_z + lz as i32;
+                let Some(top) = world
+                    .column_top(x, z)
+                    .filter(|&top| top >= bounds.min_y && top <= bounds.max_y)
+                else {
+                    continue;
+                };
+                let col = (lz << 4) | lx;
+                data.column_top[col] = top as i16;
+                data.top_y = data.top_y.max(top);
+                for y in bounds.min_y..=top {
+                    let i = block_index(lx, y as usize, lz);
+                    if let Some((_, opacity, emission)) = world.block_light(x, y, z) {
+                        data.opacity[i] = opacity.min(15);
+                        data.emission[i] = emission.min(15);
+                    }
+                }
+            }
+        }
+        data
+    }
+}
+
 /// Sky light and block light for every loaded chunk.
 ///
-/// The engine is not generic: it owns only nibble arrays. Passing the world to
-/// each call keeps the caller free to mutate its own world between calls.
+/// The engine is not generic: it owns only nibble arrays and the block cache.
+/// Passing the world to each call keeps the caller free to mutate its own world
+/// between calls.
 #[derive(Default)]
 pub struct LightEngine {
-    chunks: HashMap<ChunkPos, LightChunk>,
+    chunks: Vec<ChunkData>,
+    index: HashMap<ChunkPos, usize>,
+    sky_queue: Vec<QItem>,
+    block_queue: Vec<QItem>,
+    remove_queue: Vec<QItem>,
+    add_queue: Vec<QItem>,
+    cross: Vec<Cross>,
 }
 
 impl LightEngine {
@@ -78,18 +174,18 @@ impl LightEngine {
 
     /// The light arrays of a chunk, if it is loaded in the engine.
     pub fn chunk(&self, pos: ChunkPos) -> Option<&LightChunk> {
-        self.chunks.get(&pos)
+        self.index.get(&pos).map(|&ci| &self.chunks[ci].light)
     }
 
     /// Chunks currently taking part in the simulation, sorted.
     pub fn loaded_chunks(&self) -> Vec<ChunkPos> {
-        let mut chunks: Vec<ChunkPos> = self.chunks.keys().copied().collect();
+        let mut chunks: Vec<ChunkPos> = self.chunks.iter().map(|chunk| chunk.pos).collect();
         chunks.sort();
         chunks
     }
 
     pub fn has_chunk(&self, pos: ChunkPos) -> bool {
-        self.chunks.contains_key(&pos)
+        self.index.contains_key(&pos)
     }
 
     /// Sky light at world `(x, y, z)`, 0 outside the world or an unloaded chunk.
@@ -112,98 +208,129 @@ impl LightEngine {
         if !(0..CHUNK_HEIGHT as i32).contains(&y) {
             return 0;
         }
-        let cp = ChunkPos::of(x, z);
-        self.chunks
-            .get(&cp)
-            .map_or(0, |chunk| chunk.get(kind, local(x), y as usize, local(z)))
+        match self.index.get(&ChunkPos::of(x, z)) {
+            Some(&ci) => self.chunks[ci]
+                .light
+                .get_index(kind, block_index(local(x), y as usize, local(z))),
+            None => 0,
+        }
     }
 
     /// Light every chunk the world reports as loaded, from scratch.
     ///
-    /// This is the reference implementation: it clears all stored light, seeds
-    /// every column's sky and every emitter, then flood fills both kinds. Tests
-    /// compare incremental updates against this.
+    /// This is the reference implementation: it builds each chunk's block cache
+    /// and sky column once, then flood fills both light kinds.
     pub fn relight_all<W: LightBlocks>(&mut self, world: &W) {
-        self.chunks.clear();
-        let bounds = Bounds::of(world);
         let mut loaded = world.loaded_chunks();
         loaded.sort();
         loaded.dedup();
-        for cp in &loaded {
-            self.chunks.insert(*cp, LightChunk::new());
+        self.relight_region(world, &loaded);
+    }
+
+    /// Relight exactly `positions` (restricted to chunks the world has loaded).
+    ///
+    /// Used by [`Self::relight_all`] and by [`Self::bake_chunk`], which lights a
+    /// chunk together with the 3×3 halo that can reach it.
+    pub fn relight_region<W: LightBlocks>(&mut self, world: &W, positions: &[ChunkPos]) {
+        let bounds = Bounds::of(world);
+        let loaded: HashSet<ChunkPos> = world.loaded_chunks().into_iter().collect();
+        let mut wanted: Vec<ChunkPos> = positions
+            .iter()
+            .copied()
+            .filter(|pos| loaded.contains(pos))
+            .collect();
+        wanted.sort();
+        wanted.dedup();
+
+        self.chunks.clear();
+        self.index.clear();
+        for pos in &wanted {
+            let ci = self.chunks.len();
+            self.index.insert(*pos, ci);
+            self.chunks.push(ChunkData::load(world, *pos, bounds));
         }
 
-        let mut sky = Queue::new();
-        let mut block = Queue::new();
-        for cp in &loaded {
-            let base_x = cp.x * CHUNK_SIZE as i32;
-            let base_z = cp.z * CHUNK_SIZE as i32;
-            for lx in 0..CHUNK_SIZE as i32 {
-                for lz in 0..CHUNK_SIZE as i32 {
-                    let x = base_x + lx;
-                    let z = base_z + lz;
-                    self.seed_sky_column(world, x, z, bounds, &mut sky);
-                    for y in bounds.min_y..=bounds.max_y {
-                        if world.block(x, y, z).is_some_and(|id| id != 0) {
-                            let emission = world.emission(x, y, z).min(15);
-                            if emission > 0 {
-                                self.set(LightKind::Block, x, y, z, emission);
-                                block.push_back((x, y, z));
-                            }
-                        }
-                    }
-                }
-            }
+        self.sky_queue.clear();
+        self.block_queue.clear();
+        let max_tops = Self::all_max_tops(&self.chunks, &self.index);
+        for (ci, tops) in max_tops.iter().enumerate() {
+            let data = &mut self.chunks[ci];
+            Self::seed_sky(data, bounds, tops, &mut self.sky_queue, ci);
+            Self::seed_block(data, bounds, &mut self.block_queue, ci);
         }
 
-        self.propagate_add(world, LightKind::Sky, &mut sky, bounds);
-        self.propagate_add(world, LightKind::Block, &mut block, bounds);
+        Self::propagate(
+            &mut self.chunks,
+            &self.index,
+            LightKind::Sky,
+            &mut self.sky_queue,
+            &mut self.cross,
+            bounds,
+        );
+        Self::propagate(
+            &mut self.chunks,
+            &self.index,
+            LightKind::Block,
+            &mut self.block_queue,
+            &mut self.cross,
+            bounds,
+        );
     }
 
     /// Add one chunk to the simulation and light it, pulling light in from any
     /// neighbouring chunk that is already loaded.
     pub fn load_chunk<W: LightBlocks>(&mut self, world: &W, cx: i32, cz: i32) {
-        let cp = ChunkPos::new(cx, cz);
-        if self.chunks.contains_key(&cp) {
+        let pos = ChunkPos::new(cx, cz);
+        if self.index.contains_key(&pos) {
             // Re-loading a chunk that is already lit would leave stale light in
             // its neighbours; the safe path is a full relight.
             self.relight_all(world);
             return;
         }
-        self.chunks.insert(cp, LightChunk::new());
         let bounds = Bounds::of(world);
+        let ci = self.chunks.len();
+        self.chunks.push(ChunkData::load(world, pos, bounds));
+        self.index.insert(pos, ci);
 
-        let mut sky = Queue::new();
-        let mut block = Queue::new();
-        let base_x = cx * CHUNK_SIZE as i32;
-        let base_z = cz * CHUNK_SIZE as i32;
-        for lx in 0..CHUNK_SIZE as i32 {
-            for lz in 0..CHUNK_SIZE as i32 {
-                let x = base_x + lx;
-                let z = base_z + lz;
-                self.seed_sky_column(world, x, z, bounds, &mut sky);
-                for y in bounds.min_y..=bounds.max_y {
-                    if world.block(x, y, z).is_some_and(|id| id != 0) {
-                        let emission = world.emission(x, y, z).min(15);
-                        if emission > 0 {
-                            self.set(LightKind::Block, x, y, z, emission);
-                            block.push_back((x, y, z));
-                        }
-                    }
-                }
-            }
+        let max_tops = Self::max_tops_for(&self.chunks, &self.index, ci);
+        self.sky_queue.clear();
+        self.block_queue.clear();
+        {
+            let data = &mut self.chunks[ci];
+            Self::seed_sky(data, bounds, &max_tops, &mut self.sky_queue, ci);
+            Self::seed_block(data, bounds, &mut self.block_queue, ci);
         }
-        self.seed_from_neighbours(cp, bounds, &mut sky, &mut block);
+        Self::seed_borders(
+            &self.chunks,
+            &self.index,
+            ci,
+            bounds,
+            &mut self.sky_queue,
+            &mut self.block_queue,
+        );
 
-        self.propagate_add(world, LightKind::Sky, &mut sky, bounds);
-        self.propagate_add(world, LightKind::Block, &mut block, bounds);
+        Self::propagate(
+            &mut self.chunks,
+            &self.index,
+            LightKind::Sky,
+            &mut self.sky_queue,
+            &mut self.cross,
+            bounds,
+        );
+        Self::propagate(
+            &mut self.chunks,
+            &self.index,
+            LightKind::Block,
+            &mut self.block_queue,
+            &mut self.cross,
+            bounds,
+        );
     }
 
     /// Drop a chunk. Removing a chunk can only make the neighbours darker, so
     /// the safe and still-cheap response is a full relight of what remains.
     pub fn unload_chunk<W: LightBlocks>(&mut self, world: &W, cx: i32, cz: i32) {
-        self.chunks.remove(&ChunkPos::new(cx, cz));
-        if !self.chunks.is_empty() {
+        if self.index.remove(&ChunkPos::new(cx, cz)).is_some() {
             self.relight_all(world);
         }
     }
@@ -215,88 +342,271 @@ impl LightEngine {
     /// to know what the old block contributed, so it does not need the old id.
     pub fn on_block_changed<W: LightBlocks>(&mut self, world: &W, x: i32, y: i32, z: i32) {
         let bounds = Bounds::of(world);
-        if !bounds.contains_y(y) || !self.chunks.contains_key(&ChunkPos::of(x, z)) {
+        if !bounds.contains_y(y) {
             return;
         }
-        self.update_block_light(world, x, y, z, bounds);
-        self.update_sky_light(world, x, y, z, bounds);
+        let Some(&ci) = self.index.get(&ChunkPos::of(x, z)) else {
+            return;
+        };
+        let Some((_, opacity, emission)) = world.block_light(x, y, z) else {
+            return;
+        };
+        let (lx, lz) = (local(x), local(z));
+        let li = block_index(lx, y as usize, lz);
+        {
+            let data = &mut self.chunks[ci];
+            data.opacity[li] = opacity.min(15);
+            data.emission[li] = emission.min(15);
+            Self::refresh_column_top(data, lx, lz, y, bounds);
+        }
+
+        Self::update_block_light(
+            &mut self.chunks,
+            &self.index,
+            ci,
+            li,
+            bounds,
+            &mut self.remove_queue,
+            &mut self.add_queue,
+            &mut self.cross,
+        );
+        Self::update_sky_light(
+            &mut self.chunks,
+            &self.index,
+            ci,
+            li,
+            bounds,
+            &mut self.remove_queue,
+            &mut self.add_queue,
+            &mut self.cross,
+        );
+    }
+
+    /// Light a single chunk off the main thread.
+    ///
+    /// Builds a temporary engine over the chunk and its loaded 3×3 halo, which
+    /// is enough for every source that can reach the chunk (light travels at
+    /// most 15 blocks), and returns the centre `LightChunk`. The function only
+    /// reads the world and has no shared state, so it is safe to call from a
+    /// worker thread when the world is `Sync`.
+    pub fn bake_chunk<W: LightBlocks + Sync>(world: &W, cx: i32, cz: i32) -> Option<LightChunk> {
+        let centre = ChunkPos::new(cx, cz);
+        let loaded: HashSet<ChunkPos> = world.loaded_chunks().into_iter().collect();
+        if !loaded.contains(&centre) {
+            return None;
+        }
+        let mut halo = Vec::with_capacity(9);
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let pos = ChunkPos::new(cx + dx, cz + dz);
+                if loaded.contains(&pos) {
+                    halo.push(pos);
+                }
+            }
+        }
+        let mut engine = LightEngine::new();
+        engine.relight_region(world, &halo);
+        engine.chunk(centre).cloned()
     }
 
     // ---------------------------------------------------------------------
-    // Seeding
+    // Chunk cache and seeding
     // ---------------------------------------------------------------------
 
-    /// Write one column's direct sky light and queue every lit cell.
-    ///
-    /// The scan is `Chunk.generateSkylightMap`: start at 15 at the top, subtract
-    /// the block's opacity, and subtract 1 from open air once the light is
-    /// already below 15 (i.e. once an obstruction has been crossed).
-    fn seed_sky_column<W: LightBlocks>(
-        &mut self,
-        world: &W,
-        x: i32,
-        z: i32,
-        bounds: Bounds,
-        queue: &mut Queue,
-    ) {
-        let mut level: i32 = 15;
-        let mut y = bounds.max_y;
-        while y >= bounds.min_y && level > 0 {
-            let opacity = i32::from(world.opacity(x, y, z).min(15));
-            let mut step = opacity;
-            if step == 0 && level != 15 {
-                step = 1;
+    /// Keep a column's top correct after the cached block data changed.
+    fn refresh_column_top(data: &mut ChunkData, lx: usize, lz: usize, y: i32, bounds: Bounds) {
+        let col = (lz << 4) | lx;
+        // The caller already wrote the cache, so inspect the new values.
+        let i = block_index(lx, y as usize, lz);
+        let relevant = data.opacity[i] > 0 || data.emission[i] > 0;
+        if relevant {
+            if (y as i16) > data.column_top[col] {
+                data.column_top[col] = y as i16;
             }
-            level -= step;
-            if level > 0 {
-                let value = level as u8;
-                if value > self.light(LightKind::Sky, x, y, z) {
-                    self.set(LightKind::Sky, x, y, z, value);
-                    queue.push_back((x, y, z));
+        } else if (y as i16) == data.column_top[col] {
+            let mut ny = y - 1;
+            while ny >= bounds.min_y {
+                let i = block_index(lx, ny as usize, lz);
+                if data.opacity[i] > 0 || data.emission[i] > 0 {
+                    break;
+                }
+                ny -= 1;
+            }
+            data.column_top[col] = ny as i16;
+        }
+        data.top_y = data
+            .column_top
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or((bounds.min_y - 1) as i16) as i32;
+    }
+
+    fn all_max_tops(chunks: &[ChunkData], index: &HashMap<ChunkPos, usize>) -> Vec<[i16; 256]> {
+        (0..chunks.len())
+            .map(|ci| Self::max_tops_for(chunks, index, ci))
+            .collect()
+    }
+
+    /// Per column, the highest relevant Y among this chunk and its four loaded
+    /// horizontal neighbours. Queueing only up to this height is what keeps an
+    /// open world from pushing every sky cell into the flood fill.
+    fn max_tops_for(
+        chunks: &[ChunkData],
+        index: &HashMap<ChunkPos, usize>,
+        ci: usize,
+    ) -> [i16; 256] {
+        let data = &chunks[ci];
+        let pos = data.pos;
+        let west = index.get(&ChunkPos::new(pos.x - 1, pos.z)).copied();
+        let east = index.get(&ChunkPos::new(pos.x + 1, pos.z)).copied();
+        let north = index.get(&ChunkPos::new(pos.x, pos.z - 1)).copied();
+        let south = index.get(&ChunkPos::new(pos.x, pos.z + 1)).copied();
+        let mut tops = data.column_top;
+        for lz in 0..16 {
+            for lx in 0..16 {
+                let col = (lz << 4) | lx;
+                let mut top = tops[col];
+                // West / east: same chunk unless the column is on the border.
+                if lx > 0 {
+                    top = top.max(tops[col - 1]);
+                } else if let Some(ci) = west {
+                    top = top.max(chunks[ci].column_top[(lz << 4) | 15]);
+                }
+                if lx < 15 {
+                    top = top.max(tops[col + 1]);
+                } else if let Some(ci) = east {
+                    top = top.max(chunks[ci].column_top[lz << 4]);
+                }
+                // North / south.
+                if lz > 0 {
+                    top = top.max(tops[col - 16]);
+                } else if let Some(ci) = north {
+                    top = top.max(chunks[ci].column_top[(15 << 4) | lx]);
+                }
+                if lz < 15 {
+                    top = top.max(tops[col + 16]);
+                } else if let Some(ci) = south {
+                    top = top.max(chunks[ci].column_top[lx]);
+                }
+                tops[col] = top;
+            }
+        }
+        tops
+    }
+
+    /// Write one chunk's direct sky light.
+    ///
+    /// Whole sections above the highest block in the chunk are filled with 15
+    /// in one operation. Each column then fills the open part of its own top
+    /// section, scans downward through the opacity cache, and queues only the
+    /// cells a neighbour could actually use.
+    fn seed_sky(
+        data: &mut ChunkData,
+        bounds: Bounds,
+        max_nbr_top: &[i16; 256],
+        queue: &mut Vec<QItem>,
+        ci: usize,
+    ) {
+        let first_full = (((bounds.min_y + 15) / 16).max(0) as usize).min(16);
+        // Bulk fill only sections strictly *above* the one containing the
+        // highest block; that section still needs the per-column decay.
+        let start = if data.top_y < bounds.min_y {
+            first_full
+        } else {
+            ((data.top_y as usize) / 16 + 1).max(first_full).min(16)
+        };
+        for section in start..16 {
+            data.light.fill_section(LightKind::Sky, section, 15);
+        }
+        let fill_end = ((start * 16) as i32 - 1).min(bounds.max_y);
+
+        for lz in 0..16 {
+            for lx in 0..16 {
+                let col = (lz << 4) | lx;
+                let top = data.column_top[col] as i32;
+                let open_lo = (top + 1).max(bounds.min_y);
+                if open_lo <= fill_end {
+                    data.light
+                        .fill_column_range(LightKind::Sky, lx, lz, open_lo, fill_end, 15);
+                }
+                let q_hi = (max_nbr_top[col] as i32 + 1).min(bounds.max_y);
+                if open_lo <= q_hi {
+                    for y in open_lo..=q_hi {
+                        queue.push(QItem::new(ci, block_index(lx, y as usize, lz), 15));
+                    }
+                }
+                if top >= bounds.min_y {
+                    let max_q = max_nbr_top[col] as i32 + 1;
+                    let mut level: i32 = 15;
+                    let mut y = top;
+                    while y >= bounds.min_y && level > 0 {
+                        let i = block_index(lx, y as usize, lz);
+                        let opacity = i32::from(data.opacity[i]);
+                        let mut step = opacity;
+                        if step == 0 && level != 15 {
+                            step = 1;
+                        }
+                        level -= step;
+                        if level > 0 {
+                            data.light.set_index(LightKind::Sky, i, level as u8);
+                            if level > 1 && y <= max_q {
+                                queue.push(QItem::new(ci, i, level as u8));
+                            }
+                        }
+                        y -= 1;
+                    }
                 }
             }
-            y -= 1;
         }
     }
 
-    /// Push the border cells of loaded neighbouring chunks into the queues so
-    /// light can flow into a newly loaded chunk.
-    fn seed_from_neighbours(
-        &self,
-        cp: ChunkPos,
-        bounds: Bounds,
-        sky: &mut Queue,
-        block: &mut Queue,
-    ) {
-        let base_x = cp.x * CHUNK_SIZE as i32;
-        let base_z = cp.z * CHUNK_SIZE as i32;
-        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-            let neighbour = ChunkPos::new(cp.x + dx, cp.z + dz);
-            if !self.chunks.contains_key(&neighbour) {
-                continue;
+    /// Seed every emitter in a chunk.
+    fn seed_block(data: &mut ChunkData, bounds: Bounds, queue: &mut Vec<QItem>, ci: usize) {
+        let end = (((data.top_y + 1).max(bounds.min_y)) as usize)
+            .min(CHUNK_HEIGHT)
+            .saturating_mul(256);
+        for i in 0..end {
+            let emission = data.emission[i];
+            if emission > 0 {
+                data.light.set_index(LightKind::Block, i, emission);
+                queue.push(QItem::new(ci, i, emission));
             }
-            let (x0, x1) = if dx == -1 {
-                (base_x - 1, base_x - 1)
-            } else if dx == 1 {
-                (base_x + CHUNK_SIZE as i32, base_x + CHUNK_SIZE as i32)
-            } else {
-                (base_x, base_x + CHUNK_SIZE as i32 - 1)
+        }
+    }
+
+    /// Push the border cells of the four loaded neighbours into the queues, so
+    /// their light flows into a newly loaded chunk.
+    fn seed_borders(
+        chunks: &[ChunkData],
+        index: &HashMap<ChunkPos, usize>,
+        ci: usize,
+        bounds: Bounds,
+        sky: &mut Vec<QItem>,
+        block: &mut Vec<QItem>,
+    ) {
+        let pos = chunks[ci].pos;
+        for (dx, dz, lx0, lx1, lz0, lz1) in [
+            (-1, 0, 15, 15, 0, 15),
+            (1, 0, 0, 0, 0, 15),
+            (0, -1, 0, 15, 15, 15),
+            (0, 1, 0, 15, 0, 0),
+        ] {
+            let Some(&nci) = index.get(&ChunkPos::new(pos.x + dx, pos.z + dz)) else {
+                continue;
             };
-            let (z0, z1) = if dz == -1 {
-                (base_z - 1, base_z - 1)
-            } else if dz == 1 {
-                (base_z + CHUNK_SIZE as i32, base_z + CHUNK_SIZE as i32)
-            } else {
-                (base_z, base_z + CHUNK_SIZE as i32 - 1)
-            };
-            for x in x0..=x1 {
-                for z in z0..=z1 {
+            let neighbour = &chunks[nci];
+            for lx in lx0..=lx1 {
+                for lz in lz0..=lz1 {
                     for y in bounds.min_y..=bounds.max_y {
-                        if self.light(LightKind::Sky, x, y, z) > 1 {
-                            sky.push_back((x, y, z));
+                        let i = block_index(lx, y as usize, lz);
+                        let s = neighbour.light.get_index(LightKind::Sky, i);
+                        if s > 1 {
+                            sky.push(QItem::new(nci, i, s));
                         }
-                        if self.light(LightKind::Block, x, y, z) > 1 {
-                            block.push_back((x, y, z));
+                        let b = neighbour.light.get_index(LightKind::Block, i);
+                        if b > 1 {
+                            block.push(QItem::new(nci, i, b));
                         }
                     }
                 }
@@ -308,41 +618,117 @@ impl LightEngine {
     // Flood fill
     // ---------------------------------------------------------------------
 
-    /// Increase-only flood fill. Every queued cell already has its light; the
-    /// cell pushes `level - attenuation` into neighbours that are darker.
-    fn propagate_add<W: LightBlocks>(
-        &mut self,
-        world: &W,
+    /// Increase-only flood fill over chunk-indexed arrays.
+    ///
+    /// A queue item names its chunk, so the common case (the neighbour is in
+    /// the same chunk) touches no map at all. Only a border crossing consults
+    /// the chunk index, and those writes are deferred until the current chunk's
+    /// mutable borrow ends.
+    fn propagate(
+        chunks: &mut [ChunkData],
+        index: &HashMap<ChunkPos, usize>,
         kind: LightKind,
-        queue: &mut Queue,
+        queue: &mut Vec<QItem>,
+        cross: &mut Vec<Cross>,
         bounds: Bounds,
     ) {
-        while let Some((x, y, z)) = queue.pop_front() {
-            let level = self.light(kind, x, y, z);
+        let mut head = 0;
+        while head < queue.len() {
+            let item = queue[head];
+            head += 1;
+            let ci = item.chunk as usize;
+            let li = item.index as usize;
+            let level = chunks[ci].light.get_index(kind, li);
             if level <= 1 {
                 continue;
             }
-            for (dx, dy, dz) in NEIGHBOURS {
-                let (nx, ny, nz) = (x + dx, y + dy, z + dz);
-                if !bounds.contains_y(ny) {
-                    continue;
+            cross.clear();
+            {
+                let data = &mut chunks[ci];
+                let lx = (li & 15) as i32;
+                let lz = ((li >> 4) & 15) as i32;
+                let y = (li >> 8) as i32;
+                if y > bounds.min_y {
+                    Self::push_same(data, kind, li - 256, level, queue, ci);
                 }
-                if !self.chunks.contains_key(&ChunkPos::of(nx, nz)) {
-                    continue;
+                if y < bounds.max_y {
+                    Self::push_same(data, kind, li + 256, level, queue, ci);
                 }
-                if world.block(nx, ny, nz).is_none() {
-                    continue;
+                if lx > 0 {
+                    Self::push_same(data, kind, li - 1, level, queue, ci);
+                } else {
+                    Self::push_cross(data.pos, -1, 0, li + 15, level, index, cross);
                 }
-                let attenuation = world.opacity(nx, ny, nz).clamp(1, 15);
-                if level <= attenuation {
-                    continue;
+                if lx < 15 {
+                    Self::push_same(data, kind, li + 1, level, queue, ci);
+                } else {
+                    Self::push_cross(data.pos, 1, 0, li - 15, level, index, cross);
                 }
-                let target = level - attenuation;
-                if target > self.light(kind, nx, ny, nz) {
-                    self.set(kind, nx, ny, nz, target);
-                    queue.push_back((nx, ny, nz));
+                if lz > 0 {
+                    Self::push_same(data, kind, li - 16, level, queue, ci);
+                } else {
+                    Self::push_cross(data.pos, 0, -1, li + 240, level, index, cross);
+                }
+                if lz < 15 {
+                    Self::push_same(data, kind, li + 16, level, queue, ci);
+                } else {
+                    Self::push_cross(data.pos, 0, 1, li - 240, level, index, cross);
                 }
             }
+            for c in cross.iter() {
+                let nci = c.chunk as usize;
+                let nli = c.index as usize;
+                let data = &mut chunks[nci];
+                let attenuation = data.opacity[nli].clamp(1, 15);
+                if c.level <= attenuation {
+                    continue;
+                }
+                let target = c.level - attenuation;
+                if target > data.light.get_index(kind, nli) {
+                    data.light.set_index(kind, nli, target);
+                    queue.push(QItem::new(nci, nli, target));
+                }
+            }
+        }
+        queue.clear();
+    }
+
+    #[inline]
+    fn push_same(
+        data: &mut ChunkData,
+        kind: LightKind,
+        ni: usize,
+        level: u8,
+        queue: &mut Vec<QItem>,
+        ci: usize,
+    ) {
+        let attenuation = data.opacity[ni].clamp(1, 15);
+        if level <= attenuation {
+            return;
+        }
+        let target = level - attenuation;
+        if target > data.light.get_index(kind, ni) {
+            data.light.set_index(kind, ni, target);
+            queue.push(QItem::new(ci, ni, target));
+        }
+    }
+
+    #[inline]
+    fn push_cross(
+        pos: ChunkPos,
+        dx: i32,
+        dz: i32,
+        ni: usize,
+        level: u8,
+        index: &HashMap<ChunkPos, usize>,
+        cross: &mut Vec<Cross>,
+    ) {
+        if let Some(&nci) = index.get(&ChunkPos::new(pos.x + dx, pos.z + dz)) {
+            cross.push(Cross {
+                chunk: nci as u32,
+                index: ni as u32,
+                level,
+            });
         }
     }
 
@@ -350,170 +736,441 @@ impl LightEngine {
     // Incremental updates
     // ---------------------------------------------------------------------
 
-    /// Block light: remove the old contribution, then re-add the new emitter
-    /// and every boundary of the hole.
-    fn update_block_light<W: LightBlocks>(
-        &mut self,
-        world: &W,
-        x: i32,
-        y: i32,
-        z: i32,
+    #[allow(clippy::too_many_arguments)]
+    fn update_block_light(
+        chunks: &mut [ChunkData],
+        index: &HashMap<ChunkPos, usize>,
+        ci: usize,
+        li: usize,
         bounds: Bounds,
+        remove: &mut Vec<QItem>,
+        add: &mut Vec<QItem>,
+        cross: &mut Vec<Cross>,
     ) {
-        let old_level = self.light(LightKind::Block, x, y, z);
-        let new_emission = world.emission(x, y, z).min(15);
-        self.set(LightKind::Block, x, y, z, 0);
-
-        let mut remove: VecDeque<(i32, i32, i32, u8)> = VecDeque::new();
-        let mut add = Queue::new();
+        let old_level = chunks[ci].light.get_index(LightKind::Block, li);
+        let new_emission = chunks[ci].emission[li];
+        chunks[ci].light.set_index(LightKind::Block, li, 0);
+        remove.clear();
+        add.clear();
         if old_level > 0 {
-            remove.push_back((x, y, z, old_level));
+            remove.push(QItem::new(ci, li, old_level));
         }
 
-        while let Some((px, py, pz, level)) = remove.pop_front() {
-            for (dx, dy, dz) in NEIGHBOURS {
-                let (nx, ny, nz) = (px + dx, py + dy, pz + dz);
-                if !bounds.contains_y(ny)
-                    || !self.chunks.contains_key(&ChunkPos::of(nx, nz))
-                    || world.block(nx, ny, nz).is_none()
-                {
-                    continue;
+        let mut head = 0;
+        while head < remove.len() {
+            let item = remove[head];
+            head += 1;
+            let rci = item.chunk as usize;
+            let rli = item.index as usize;
+            cross.clear();
+            {
+                let data = &mut chunks[rci];
+                let lx = (rli & 15) as i32;
+                let lz = ((rli >> 4) & 15) as i32;
+                let y = (rli >> 8) as i32;
+                if y > bounds.min_y {
+                    Self::remove_same_block(data, rli - 256, item.level, remove, add, rci);
                 }
-                let neighbour_level = self.light(LightKind::Block, nx, ny, nz);
-                if neighbour_level == 0 {
-                    continue;
+                if y < bounds.max_y {
+                    Self::remove_same_block(data, rli + 256, item.level, remove, add, rci);
                 }
-                if neighbour_level < level {
-                    // This cell was lit by the removed source.
-                    self.set(LightKind::Block, nx, ny, nz, 0);
-                    let emission = world.emission(nx, ny, nz).min(15);
-                    if emission > 0 {
-                        // It is its own source, so put it back.
-                        self.set(LightKind::Block, nx, ny, nz, emission);
-                        add.push_back((nx, ny, nz));
-                    }
-                    remove.push_back((nx, ny, nz, neighbour_level));
+                if lx > 0 {
+                    Self::remove_same_block(data, rli - 1, item.level, remove, add, rci);
                 } else {
-                    // Brighter or equal: an independent boundary that can refill.
-                    add.push_back((nx, ny, nz));
+                    Self::push_cross(data.pos, -1, 0, rli + 15, item.level, index, cross);
+                }
+                if lx < 15 {
+                    Self::remove_same_block(data, rli + 1, item.level, remove, add, rci);
+                } else {
+                    Self::push_cross(data.pos, 1, 0, rli - 15, item.level, index, cross);
+                }
+                if lz > 0 {
+                    Self::remove_same_block(data, rli - 16, item.level, remove, add, rci);
+                } else {
+                    Self::push_cross(data.pos, 0, -1, rli + 240, item.level, index, cross);
+                }
+                if lz < 15 {
+                    Self::remove_same_block(data, rli + 16, item.level, remove, add, rci);
+                } else {
+                    Self::push_cross(data.pos, 0, 1, rli - 240, item.level, index, cross);
+                }
+            }
+            for c in cross.iter() {
+                let nci = c.chunk as usize;
+                let nli = c.index as usize;
+                let data = &mut chunks[nci];
+                let nl = data.light.get_index(LightKind::Block, nli);
+                if nl == 0 {
+                    continue;
+                }
+                if nl < c.level {
+                    data.light.set_index(LightKind::Block, nli, 0);
+                    let emission = data.emission[nli];
+                    if emission > 0 {
+                        data.light.set_index(LightKind::Block, nli, emission);
+                        add.push(QItem::new(nci, nli, emission));
+                    }
+                    remove.push(QItem::new(nci, nli, nl));
+                } else {
+                    add.push(QItem::new(nci, nli, nl));
                 }
             }
         }
 
         if new_emission > 0 {
-            self.set(LightKind::Block, x, y, z, new_emission);
-            add.push_back((x, y, z));
+            chunks[ci]
+                .light
+                .set_index(LightKind::Block, li, new_emission);
+            add.push(QItem::new(ci, li, new_emission));
         }
-        // The new block may be transparent, so neighbours can flow into it.
-        for (dx, dy, dz) in NEIGHBOURS {
-            let (nx, ny, nz) = (x + dx, y + dy, z + dz);
-            if bounds.contains_y(ny) && self.light(LightKind::Block, nx, ny, nz) > 1 {
-                add.push_back((nx, ny, nz));
+        Self::seed_cell_neighbours(chunks, index, ci, li, LightKind::Block, add, bounds);
+        Self::propagate(chunks, index, LightKind::Block, add, cross, bounds);
+    }
+
+    #[inline]
+    fn remove_same_block(
+        data: &mut ChunkData,
+        ni: usize,
+        level: u8,
+        remove: &mut Vec<QItem>,
+        add: &mut Vec<QItem>,
+        ci: usize,
+    ) {
+        let nl = data.light.get_index(LightKind::Block, ni);
+        if nl == 0 {
+            return;
+        }
+        if nl < level {
+            data.light.set_index(LightKind::Block, ni, 0);
+            let emission = data.emission[ni];
+            if emission > 0 {
+                data.light.set_index(LightKind::Block, ni, emission);
+                add.push(QItem::new(ci, ni, emission));
+            }
+            remove.push(QItem::new(ci, ni, nl));
+        } else {
+            add.push(QItem::new(ci, ni, nl));
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_sky_light(
+        chunks: &mut [ChunkData],
+        index: &HashMap<ChunkPos, usize>,
+        ci: usize,
+        li: usize,
+        bounds: Bounds,
+        remove: &mut Vec<QItem>,
+        add: &mut Vec<QItem>,
+        cross: &mut Vec<Cross>,
+    ) {
+        let (lx, lz) = (li & 15, (li >> 4) & 15);
+        let x = chunks[ci].pos.x * CHUNK_SIZE as i32 + lx as i32;
+        let z = chunks[ci].pos.z * CHUNK_SIZE as i32 + lz as i32;
+        let y = (li >> 8) as i32;
+
+        let mut direct_cache: HashMap<(i32, i32), Vec<u8>> = HashMap::new();
+        direct_cache.insert((x, z), Self::direct_sky_column(chunks, index, x, z, bounds));
+
+        remove.clear();
+        add.clear();
+        for yy in bounds.min_y..=y {
+            let i = block_index(lx, yy as usize, lz);
+            let old = chunks[ci].light.get_index(LightKind::Sky, i);
+            if old > 0 {
+                chunks[ci].light.set_index(LightKind::Sky, i, 0);
+                remove.push(QItem::new(ci, i, old));
             }
         }
 
-        self.propagate_add(world, LightKind::Block, &mut add, bounds);
+        let mut head = 0;
+        while head < remove.len() {
+            let item = remove[head];
+            head += 1;
+            let rci = item.chunk as usize;
+            let rli = item.index as usize;
+            let lx2 = (rli & 15) as i32;
+            let lz2 = ((rli >> 4) & 15) as i32;
+            let y2 = (rli >> 8) as i32;
+            let pos = chunks[rci].pos;
+            if y2 > bounds.min_y {
+                Self::remove_neighbour_sky(
+                    chunks,
+                    index,
+                    rci,
+                    rli - 256,
+                    item.level,
+                    &mut direct_cache,
+                    bounds,
+                    remove,
+                    add,
+                );
+            }
+            if y2 < bounds.max_y {
+                Self::remove_neighbour_sky(
+                    chunks,
+                    index,
+                    rci,
+                    rli + 256,
+                    item.level,
+                    &mut direct_cache,
+                    bounds,
+                    remove,
+                    add,
+                );
+            }
+            if lx2 > 0 {
+                Self::remove_neighbour_sky(
+                    chunks,
+                    index,
+                    rci,
+                    rli - 1,
+                    item.level,
+                    &mut direct_cache,
+                    bounds,
+                    remove,
+                    add,
+                );
+            } else if let Some(&nci) = index.get(&ChunkPos::new(pos.x - 1, pos.z)) {
+                Self::remove_neighbour_sky(
+                    chunks,
+                    index,
+                    nci,
+                    rli + 15,
+                    item.level,
+                    &mut direct_cache,
+                    bounds,
+                    remove,
+                    add,
+                );
+            }
+            if lx2 < 15 {
+                Self::remove_neighbour_sky(
+                    chunks,
+                    index,
+                    rci,
+                    rli + 1,
+                    item.level,
+                    &mut direct_cache,
+                    bounds,
+                    remove,
+                    add,
+                );
+            } else if let Some(&nci) = index.get(&ChunkPos::new(pos.x + 1, pos.z)) {
+                Self::remove_neighbour_sky(
+                    chunks,
+                    index,
+                    nci,
+                    rli - 15,
+                    item.level,
+                    &mut direct_cache,
+                    bounds,
+                    remove,
+                    add,
+                );
+            }
+            if lz2 > 0 {
+                Self::remove_neighbour_sky(
+                    chunks,
+                    index,
+                    rci,
+                    rli - 16,
+                    item.level,
+                    &mut direct_cache,
+                    bounds,
+                    remove,
+                    add,
+                );
+            } else if let Some(&nci) = index.get(&ChunkPos::new(pos.x, pos.z - 1)) {
+                Self::remove_neighbour_sky(
+                    chunks,
+                    index,
+                    nci,
+                    rli + 240,
+                    item.level,
+                    &mut direct_cache,
+                    bounds,
+                    remove,
+                    add,
+                );
+            }
+            if lz2 < 15 {
+                Self::remove_neighbour_sky(
+                    chunks,
+                    index,
+                    rci,
+                    rli + 16,
+                    item.level,
+                    &mut direct_cache,
+                    bounds,
+                    remove,
+                    add,
+                );
+            } else if let Some(&nci) = index.get(&ChunkPos::new(pos.x, pos.z + 1)) {
+                Self::remove_neighbour_sky(
+                    chunks,
+                    index,
+                    nci,
+                    rli - 240,
+                    item.level,
+                    &mut direct_cache,
+                    bounds,
+                    remove,
+                    add,
+                );
+            }
+        }
+
+        let direct = direct_cache[&(x, z)].clone();
+        for yy in bounds.min_y..=y {
+            let i = block_index(lx, yy as usize, lz);
+            let value = direct[(yy - bounds.min_y) as usize];
+            if value > chunks[ci].light.get_index(LightKind::Sky, i) {
+                chunks[ci].light.set_index(LightKind::Sky, i, value);
+                add.push(QItem::new(ci, i, value));
+            }
+        }
+        Self::seed_cell_neighbours(chunks, index, ci, li, LightKind::Sky, add, bounds);
+        Self::propagate(chunks, index, LightKind::Sky, add, cross, bounds);
+        remove.clear();
     }
 
-    /// Sky light: the changed block can change the column's direct sunlight, so
-    /// clear the column from the change downwards, remove what depended on it,
-    /// re-seed the new direct values and every cleared cell's own sunlight, and
-    /// flood fill back in.
-    fn update_sky_light<W: LightBlocks>(
-        &mut self,
-        world: &W,
+    #[allow(clippy::too_many_arguments)]
+    fn remove_neighbour_sky(
+        chunks: &mut [ChunkData],
+        index: &HashMap<ChunkPos, usize>,
+        nci: usize,
+        nli: usize,
+        level: u8,
+        direct_cache: &mut HashMap<(i32, i32), Vec<u8>>,
+        bounds: Bounds,
+        remove: &mut Vec<QItem>,
+        add: &mut Vec<QItem>,
+    ) {
+        let nl = chunks[nci].light.get_index(LightKind::Sky, nli);
+        if nl == 0 {
+            return;
+        }
+        if nl < level {
+            chunks[nci].light.set_index(LightKind::Sky, nli, 0);
+            let (nx, nz) = Self::world_column(chunks, nci, nli);
+            let own = {
+                let direct = direct_cache
+                    .entry((nx, nz))
+                    .or_insert_with(|| Self::direct_sky_column(chunks, index, nx, nz, bounds));
+                direct[((nli >> 8) as i32 - bounds.min_y) as usize]
+            };
+            if own > 0 {
+                chunks[nci].light.set_index(LightKind::Sky, nli, own);
+                add.push(QItem::new(nci, nli, own));
+            }
+            remove.push(QItem::new(nci, nli, nl));
+        } else {
+            add.push(QItem::new(nci, nli, nl));
+        }
+    }
+
+    /// The world `(x, z)` column of a chunk-local index.
+    #[inline]
+    fn world_column(chunks: &[ChunkData], ci: usize, li: usize) -> (i32, i32) {
+        let pos = chunks[ci].pos;
+        (
+            pos.x * CHUNK_SIZE as i32 + (li & 15) as i32,
+            pos.z * CHUNK_SIZE as i32 + ((li >> 4) & 15) as i32,
+        )
+    }
+
+    /// One column's direct sky light from the cached opacity, for every Y.
+    fn direct_sky_column(
+        chunks: &[ChunkData],
+        index: &HashMap<ChunkPos, usize>,
         x: i32,
-        y: i32,
         z: i32,
         bounds: Bounds,
-    ) {
-        let mut direct_cache: HashMap<(i32, i32), Vec<u8>> = HashMap::new();
-        let changed_direct = direct_sky_column(world, x, z, bounds);
-        direct_cache.insert((x, z), changed_direct);
-
-        let mut remove: VecDeque<(i32, i32, i32, u8)> = VecDeque::new();
-        let mut add = Queue::new();
-
-        // Everything at or below the change can be different; above it the
-        // column's sunlight still comes from the open sky.
-        for yy in bounds.min_y..=y {
-            let old = self.light(LightKind::Sky, x, yy, z);
-            if old > 0 {
-                self.set(LightKind::Sky, x, yy, z, 0);
-                remove.push_back((x, yy, z, old));
+    ) -> Vec<u8> {
+        let mut out = vec![0u8; (bounds.max_y - bounds.min_y + 1) as usize];
+        let Some(&ci) = index.get(&ChunkPos::of(x, z)) else {
+            return out;
+        };
+        let (lx, lz) = (local(x), local(z));
+        let top = (chunks[ci].column_top[(lz << 4) | lx] as i32).min(bounds.max_y);
+        let open_from = (top + 1).max(bounds.min_y);
+        if open_from <= bounds.max_y {
+            for y in open_from..=bounds.max_y {
+                out[(y - bounds.min_y) as usize] = 15;
             }
         }
-
-        while let Some((px, py, pz, level)) = remove.pop_front() {
-            for (dx, dy, dz) in NEIGHBOURS {
-                let (nx, ny, nz) = (px + dx, py + dy, pz + dz);
-                if !bounds.contains_y(ny)
-                    || !self.chunks.contains_key(&ChunkPos::of(nx, nz))
-                    || world.block(nx, ny, nz).is_none()
-                {
-                    continue;
-                }
-                let neighbour_level = self.light(LightKind::Sky, nx, ny, nz);
-                if neighbour_level == 0 {
-                    continue;
-                }
-                if neighbour_level < level {
-                    self.set(LightKind::Sky, nx, ny, nz, 0);
-                    // Sky light is its own source in every column: restore the
-                    // cell's direct sunlight, which is independent of the
-                    // source that is being removed.
-                    let direct = direct_cache
-                        .entry((nx, nz))
-                        .or_insert_with(|| direct_sky_column(world, nx, nz, bounds));
-                    let own = direct[(ny - bounds.min_y) as usize];
-                    if own > 0 {
-                        self.set(LightKind::Sky, nx, ny, nz, own);
-                        add.push_back((nx, ny, nz));
-                    }
-                    remove.push_back((nx, ny, nz, neighbour_level));
-                } else {
-                    add.push_back((nx, ny, nz));
-                }
+        let mut level: i32 = 15;
+        let mut y = top;
+        while y >= bounds.min_y && level > 0 {
+            let i = block_index(lx, y as usize, lz);
+            let opacity = i32::from(chunks[ci].opacity[i]);
+            let mut step = opacity;
+            if step == 0 && level != 15 {
+                step = 1;
             }
-        }
-
-        // The new direct values for the changed column.
-        for yy in bounds.min_y..=y {
-            let i = (yy - bounds.min_y) as usize;
-            let direct = direct_cache[&(x, z)][i];
-            if direct > self.light(LightKind::Sky, x, yy, z) {
-                self.set(LightKind::Sky, x, yy, z, direct);
-                add.push_back((x, yy, z));
+            level -= step;
+            if level > 0 {
+                out[(y - bounds.min_y) as usize] = level as u8;
             }
+            y -= 1;
         }
-        // A broken block can open a dark cell to a lit neighbour.
-        for (dx, dy, dz) in NEIGHBOURS {
-            let (nx, ny, nz) = (x + dx, y + dy, z + dz);
-            if bounds.contains_y(ny) && self.light(LightKind::Sky, nx, ny, nz) > 1 {
-                add.push_back((nx, ny, nz));
-            }
-        }
-
-        self.propagate_add(world, LightKind::Sky, &mut add, bounds);
+        out
     }
 
-    // ---------------------------------------------------------------------
-    // Storage
-    // ---------------------------------------------------------------------
-
-    /// Write light, ignoring positions outside the world or in a chunk the
-    /// engine has not loaded.
-    fn set(&mut self, kind: LightKind, x: i32, y: i32, z: i32, value: u8) -> bool {
-        if !(0..CHUNK_HEIGHT as i32).contains(&y) {
-            return false;
+    /// Queue the six neighbours of a changed cell at their current light.
+    fn seed_cell_neighbours(
+        chunks: &[ChunkData],
+        index: &HashMap<ChunkPos, usize>,
+        ci: usize,
+        li: usize,
+        kind: LightKind,
+        add: &mut Vec<QItem>,
+        bounds: Bounds,
+    ) {
+        let lx = (li & 15) as i32;
+        let lz = ((li >> 4) & 15) as i32;
+        let y = (li >> 8) as i32;
+        let pos = chunks[ci].pos;
+        if y > bounds.min_y {
+            Self::push_if_lit(chunks, ci, li - 256, kind, add);
         }
-        let cp = ChunkPos::of(x, z);
-        match self.chunks.get_mut(&cp) {
-            Some(chunk) => {
-                chunk.set(kind, local(x), y as usize, local(z), value);
-                true
-            }
-            None => false,
+        if y < bounds.max_y {
+            Self::push_if_lit(chunks, ci, li + 256, kind, add);
+        }
+        if lx > 0 {
+            Self::push_if_lit(chunks, ci, li - 1, kind, add);
+        } else if let Some(&nci) = index.get(&ChunkPos::new(pos.x - 1, pos.z)) {
+            Self::push_if_lit(chunks, nci, li + 15, kind, add);
+        }
+        if lx < 15 {
+            Self::push_if_lit(chunks, ci, li + 1, kind, add);
+        } else if let Some(&nci) = index.get(&ChunkPos::new(pos.x + 1, pos.z)) {
+            Self::push_if_lit(chunks, nci, li - 15, kind, add);
+        }
+        if lz > 0 {
+            Self::push_if_lit(chunks, ci, li - 16, kind, add);
+        } else if let Some(&nci) = index.get(&ChunkPos::new(pos.x, pos.z - 1)) {
+            Self::push_if_lit(chunks, nci, li + 240, kind, add);
+        }
+        if lz < 15 {
+            Self::push_if_lit(chunks, ci, li + 16, kind, add);
+        } else if let Some(&nci) = index.get(&ChunkPos::new(pos.x, pos.z + 1)) {
+            Self::push_if_lit(chunks, nci, li - 240, kind, add);
+        }
+    }
+
+    #[inline]
+    fn push_if_lit(
+        chunks: &[ChunkData],
+        ci: usize,
+        li: usize,
+        kind: LightKind,
+        add: &mut Vec<QItem>,
+    ) {
+        let level = chunks[ci].light.get_index(kind, li);
+        if level > 1 {
+            add.push(QItem::new(ci, li, level));
         }
     }
 }
@@ -526,26 +1183,21 @@ impl std::fmt::Debug for LightEngine {
     }
 }
 
-/// One column's direct sky light, top-down, for every Y in `bounds`.
-fn direct_sky_column<W: LightBlocks>(world: &W, x: i32, z: i32, bounds: Bounds) -> Vec<u8> {
-    let mut out = vec![0u8; (bounds.max_y - bounds.min_y + 1) as usize];
-    let mut level: i32 = 15;
-    let mut y = bounds.max_y;
-    while y >= bounds.min_y && level > 0 {
-        let opacity = i32::from(world.opacity(x, y, z).min(15));
-        let mut step = opacity;
-        if step == 0 && level != 15 {
-            step = 1;
-        }
-        level -= step;
-        if level > 0 {
-            out[(y - bounds.min_y) as usize] = level as u8;
-        }
-        y -= 1;
-    }
-    out
-}
+#[cfg(test)]
+mod send_sync {
+    use super::LightEngine;
+    use crate::storage::LightChunk;
+    use crate::world::SimpleWorld;
 
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    #[test]
+    fn lighting_types_are_send_and_sync() {
+        assert_send_sync::<LightEngine>();
+        assert_send_sync::<LightChunk>();
+        assert_send_sync::<SimpleWorld>();
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

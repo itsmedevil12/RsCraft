@@ -295,3 +295,42 @@ fn the_world_crate_adapter_works_with_the_engine() {
         );
     }
 }
+
+#[test]
+fn chunks_can_be_baked_on_worker_threads() {
+    let world = terrain();
+    let mut full = LightEngine::new();
+    full.relight_all(&world);
+
+    let positions = world.loaded_chunks();
+    let world = &world;
+    let baked: Vec<(rscraft_world::ChunkPos, rscraft_light::LightChunk)> =
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = positions
+                .iter()
+                .map(|&cp| {
+                    scope.spawn(move || {
+                        (
+                            cp,
+                            LightEngine::bake_chunk(world, cp.x, cp.z).expect("chunk is loaded"),
+                        )
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("worker panicked"))
+                .collect()
+        });
+
+    assert_eq!(baked.len(), positions.len());
+    for (cp, chunk) in baked {
+        let expected = full.chunk(cp).expect("full relight has the chunk");
+        assert_eq!(chunk.sky_nibbles(), expected.sky_nibbles(), "sky {cp:?}");
+        assert_eq!(
+            chunk.block_nibbles(),
+            expected.block_nibbles(),
+            "block light {cp:?}"
+        );
+    }
+}
