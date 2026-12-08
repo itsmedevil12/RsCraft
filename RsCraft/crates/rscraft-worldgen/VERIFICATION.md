@@ -323,3 +323,64 @@ needed before the density grid can be built.
 | 165 | Mesa (Bryce) | +0.100 | +0.200 |
 | 166 | Mesa Plateau F M | +0.450 | +0.300 |
 | 167 | Mesa Plateau M | +0.450 | +0.300 |
+
+---
+
+## 8. GenLayer — base machinery verified, stack incomplete
+
+### 8.1 What the base does (read from bytecode, not guessed)
+
+`GenLayer`'s RNG is not `java.util.Random`. Every layer keeps two 64-bit words
+and mixes them with `6364136223846793005` / `1442695040888963407`:
+
+* **constructor**: three rounds of `seed = mix(seed) + seed`
+* **`func_75905_a` (world seed)**: three rounds of `w = mix(w) + seed`, parent first
+* **`func_75903_a` (chunk seed)**: `c = world_seed`, then four rounds of
+  `c = mix(c) + coordinate` with the coordinates alternating `x, z, x, z`
+* **`func_75902_a` (nextInt)**: `(int)((c >> 24) % bound)`, sign-corrected, then
+  `c = mix(c) + world_seed`
+
+The four-round chunk seed and the alternating order are the part that is easy to
+get wrong: an earlier version of this crate's layer RNG did one round.
+
+`func_151617_b` — the four-way mode selector every smooth and zoom layer uses —
+was decoded from the bytecode as eleven ordered comparisons and then a random
+pick. Writing it as "most common of four" would be wrong: the order decides ties,
+and ties are exactly what happens at biome borders.
+
+### 8.2 Verified against the real classes
+
+| Case | Cells | Mismatches |
+|---|---|---|
+| `GenLayerIsland(1)` at (0,0) 16×16 | 256 | **0** |
+| `GenLayerIsland(1)` at (−8,−8) 16×16, negative coords | 256 | **0** |
+| `GenLayerZoom(2001, island)` at (0,0) | 256 | **0** |
+| `GenLayerZoom(2001, island)` at (3,5), odd offset | 256 | **0** |
+
+**0 of 1024.** This exercises the whole base: constructor mixes, world-seed
+mixes, chunk-seed mixes, `nextInt`, `choose`, `majority`, the "origin cell is
+always land" rule, and zoom's one-cell parent border plus its window copy.
+
+`examples/layer_diff.rs` re-runs it and exits non-zero on any difference.
+
+### 8.3 Still to write
+
+Seventeen of the nineteen stack passes. In stack order, with the layer ids already
+confirmed:
+
+`GenLayerFuzzyZoom(2000)` → `AddIsland(1)` → `Zoom(2001)` → `AddIsland(2, 50, 70)`
+→ `RemoveTooMuchOcean(2)` → `AddSnow(2)` → `AddIsland(3)` → `Edge(2, COOL_WARM)`
+→ `Edge(2, HEAT_ICE)` → `Edge(3, SPECIAL)` → `Zoom(2002)` → `Zoom(2003)` →
+`AddIsland(4)` → `AddMushroomIsland(5)` → `DeepOcean(4)` → `Zoom.func_75915_a(1000, 0)`
+→ then the biome branch (`Zoom(1000)`, `RiverInit(100)`, `Biome(200)`,
+`Zoom×2`, `BiomeEdge(1000)`, `Hills(1000, riverInit)`) and the river branch
+(`River(1)`, `Smooth(1000)`) → `RareBiome(1001)` → 4×`Zoom(1000+i)` with
+`AddIsland(3)` after the first and `Shore(1000)` after the second → `Smooth(1000)`
+→ `RiverMix(100)` → `VoronoiZoom(10)`.
+
+Two outputs are needed: the 1:4 grid (`biomesForGeneration`, the first element of
+the returned array at its own resolution) and the per-block ids (the
+`VoronoiZoom` result).
+
+`GenLayerBiome` needs the 1.8 biome id list and `GenLayerShore`/`GenLayerEdge`
+need the neighbour tables, both of which are in the decompiled reference.

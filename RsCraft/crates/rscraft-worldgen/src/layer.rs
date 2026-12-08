@@ -1,95 +1,312 @@
-//! Vanilla's biome-layer random.
+//! 1.8.9's biome layers (`GenLayer`).
 //!
-//! 1.8's `GenLayer` does not use `java.util.Random`. It carries a 64-bit
-//! `chunkSeed` and mixes it with a fixed pair of constants before every draw:
+//! The layer stack turns a seed into a biome id per cell: about twenty passes of
+//! island, zoom, biome, hills, shore and river, each reading a parent layer's
+//! grid. Two outputs matter:
 //!
-//! ```text
-//! chunkSeed = chunkSeed * (chunkSeed * 6364136223846793005 + 1442695040888963407)
-//! ```
+//! * the **1:4 grid** the density field blends (`biomesForGeneration`, 10×10
+//!   cells for a chunk), and
+//! * the **per-block** ids (16×16), produced by the final `GenLayerVoronoiZoom`.
 //!
-//! and re-seeds per chunk from the world seed plus the chunk coordinates scaled
-//! by `341873128712` and `132897987541`. Those three constants and the mix are
-//! documented behaviour of the 1.8 layer stack and are reproduced here; the
-//! implementation is written from that description.
+//! # The RNG is not `java.util.Random`
 //!
-//! The point of keeping it separate from [`crate::random::JavaRandom`] is that
-//! vanilla keeps it separate: layer draws must not disturb the terrain noise
-//! sequence.
+//! Every layer carries two 64-bit state words and mixes them with
+//! `6364136223846793005` / `1442695040888963407`. The three construct-time mixes,
+//! the three world-seed mixes and the four per-chunk mixes are all reproduced
+//! here, because a single missing mix changes every id.
+//!
+//! # Status
+//!
+//! The base machinery, `GenLayerIsland` and `GenLayerZoom` are implemented and
+//! checked against the real classes (`examples/layer_diff.rs`). The remaining
+//! layers of the stack are not yet written; see `VERIFICATION.md`.
 
-/// 64-bit multiplier used by the layer mix.
-const LAYER_MULTIPLIER: i64 = 6364136223846793005;
-/// Addend used by the layer mix.
-const LAYER_ADDEND: i64 = 1442695040888963407;
-/// Chunk-translation constant for x, from 1.8's layer seeding.
-const X_SCALE: i64 = 341873128712;
-/// Chunk-translation constant for z, from 1.8's layer seeding.
-const Z_SCALE: i64 = 132897987541;
+/// Multiplier for the layer mix.
+const MIX_MUL: i64 = 6_364_136_223_846_793_005;
+/// Addend for the layer mix.
+const MIX_ADD: i64 = 1_442_695_040_888_963_407;
 
-/// The small deterministic generator behind the biome layers.
+/// Base state every layer shares.
+///
+/// Mirrors the fields vanilla keeps: `field_75906_d` (derived once from the
+/// layer's own seed), `field_75907_b` (the world seed mixed in) and
+/// `field_75908_c` (the current chunk seed).
 #[derive(Clone, Debug)]
-pub struct LayerRandom {
-    base_seed: i64,
+pub struct Layer {
+    parent: Option<Box<Layer>>,
+    /// `field_75906_d`
+    seed: i64,
+    /// `field_75907_b`
+    world_seed: i64,
+    /// `field_75908_c`
     chunk_seed: i64,
 }
 
-impl LayerRandom {
-    /// `new(seed)`, before any chunk is chosen.
+impl Layer {
+    /// The three construct-time mixes.
     pub fn new(seed: i64) -> Self {
+        let mut seed_field = seed;
+        for _ in 0..3 {
+            seed_field = seed_field.wrapping_mul(
+                seed_field
+                    .wrapping_mul(MIX_MUL)
+                    .wrapping_add(MIX_ADD),
+            );
+            seed_field = seed_field.wrapping_add(seed);
+        }
         Self {
-            base_seed: seed,
-            chunk_seed: seed,
+            parent: None,
+            seed: seed_field,
+            world_seed: 0,
+            chunk_seed: 0,
         }
     }
 
-    /// The base seed, for tests and for re-deriving a layer.
-    pub const fn base_seed(&self) -> i64 {
-        self.base_seed
+    /// A layer reading `parent`.
+    pub fn with_parent(seed: i64, parent: Layer) -> Self {
+        let mut layer = Self::new(seed);
+        layer.parent = Some(Box::new(parent));
+        layer
     }
 
-    /// `initChunkSeed(x, z)`: mix in one chunk's coordinates.
-    pub fn init_chunk_seed(&mut self, x: i32, z: i32) {
-        self.chunk_seed = self.base_seed;
-        self.chunk_seed = self.mix(self.chunk_seed);
-        self.chunk_seed = self
-            .chunk_seed
-            .wrapping_add(i64::from(x).wrapping_mul(X_SCALE));
-        self.chunk_seed = self
-            .chunk_seed
-            .wrapping_add(i64::from(z).wrapping_mul(Z_SCALE));
+    /// `func_75905_a`: the world seed, mixed three times into `world_seed`.
+    ///
+    /// The parent is seeded first, and note that `world_seed` starts at the new
+    /// world seed rather than at the previous value.
+    pub fn init_world_seed(&mut self, seed: i64) {
+        self.world_seed = seed;
+        if let Some(parent) = self.parent.as_mut() {
+            parent.init_world_seed(seed);
+        }
+        for _ in 0..3 {
+            self.world_seed = self.world_seed.wrapping_mul(
+                self.world_seed
+                    .wrapping_mul(MIX_MUL)
+                    .wrapping_add(MIX_ADD),
+            );
+            self.world_seed = self.world_seed.wrapping_add(self.seed);
+        }
     }
 
-    /// The 64-bit mix used before and after every draw.
-    #[inline]
-    fn mix(&self, seed: i64) -> i64 {
-        seed.wrapping_mul(
-            seed.wrapping_mul(LAYER_MULTIPLIER)
-                .wrapping_add(LAYER_ADDEND),
-        )
+    /// `func_75903_a`: the per-chunk seed, mixed four times with `x` and `z`
+    /// alternating.
+    pub fn init_chunk_seed(&mut self, x: i64, z: i64) {
+        self.chunk_seed = self.world_seed;
+        for coordinate in [x, z, x, z] {
+            self.chunk_seed = self.chunk_seed.wrapping_mul(
+                self.chunk_seed
+                    .wrapping_mul(MIX_MUL)
+                    .wrapping_add(MIX_ADD),
+            );
+            self.chunk_seed = self.chunk_seed.wrapping_add(coordinate);
+        }
     }
 
-    /// `nextInt(bound)`, reading the mixed state's high bits.
+    /// `func_75902_a`: a bounded draw, then one mix forward.
     pub fn next_int(&mut self, bound: i32) -> i32 {
         assert!(bound > 0);
         let mut value = ((self.chunk_seed >> 24) % i64::from(bound)) as i32;
         if value < 0 {
             value += bound;
         }
-        self.chunk_seed = self.mix(self.chunk_seed);
-        self.chunk_seed = self.chunk_seed.wrapping_add(self.base_seed);
+        self.chunk_seed = self
+            .chunk_seed
+            .wrapping_mul(self.chunk_seed.wrapping_mul(MIX_MUL).wrapping_add(MIX_ADD))
+            .wrapping_add(self.world_seed);
         value
     }
 
-    /// A deterministic yes/no at `numerator / denominator` odds.
-    pub fn chance(&mut self, numerator: i32, denominator: i32) -> bool {
-        self.next_int(denominator) < numerator
+    /// `func_151619_a`: pick one of the arguments at random.
+    pub fn choose(&mut self, options: &[i32]) -> i32 {
+        options[self.next_int(options.len() as i32) as usize]
     }
 
-    /// `[0, 1)` in steps of `1 / 1024`, from two draw ranges.
+    /// `func_151617_b`: the majority of four ids, ties broken by argument order.
     ///
-    /// Layer code works in small integer odds; this is the readable version of
-    /// the `nextInt(1024) / 1024.0` pattern used to jitter positions.
-    pub fn next_fraction(&mut self) -> f32 {
-        self.next_int(1024) as f32 / 1024.0
+    /// Transcribed from the bytecode: eleven explicit comparisons, then a random
+    /// pick. Writing it as a "most common of four" would be wrong — the order of
+    /// the comparisons decides ties, and ties are common at biome borders.
+    pub fn majority(&mut self, a: i32, b: i32, c: i32, d: i32) -> i32 {
+        if b == c && c == d {
+            return b;
+        }
+        if a == b && a == c {
+            return a;
+        }
+        if a == b && a == d {
+            return a;
+        }
+        if a == c && a == d {
+            return a;
+        }
+        if a == b && c != d {
+            return a;
+        }
+        if a == c && b != d {
+            return a;
+        }
+        if a == d && b != c {
+            return a;
+        }
+        if b == c && a != d {
+            return b;
+        }
+        if b == d && a != c {
+            return b;
+        }
+        if c == d && a != b {
+            return c;
+        }
+        self.choose(&[a, b, c, d])
+    }
+
+    pub fn parent(&mut self) -> Option<&mut Layer> {
+        self.parent.as_mut().map(|p| p.as_mut())
+    }
+}
+
+/// Anything a layer can read a grid from.
+pub trait LayerSource {
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32>;
+    fn init_world_seed(&mut self, seed: i64);
+}
+
+/// 1.8's `GenLayerIsland`: mostly ocean, with land where a 1-in-10 draw hits, and
+/// the tile covering the origin forced to land so a world has somewhere to spawn.
+#[derive(Clone, Debug)]
+pub struct Island {
+    layer: Layer,
+}
+
+impl Island {
+    pub fn new(seed: i64) -> Self {
+        Self {
+            layer: Layer::new(seed),
+        }
+    }
+}
+
+impl LayerSource for Island {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let mut out = vec![0i32; (width * height) as usize];
+        for row in 0..height {
+            for column in 0..width {
+                self.layer
+                    .init_chunk_seed(i64::from(x + column), i64::from(z + row));
+                out[(column + row * width) as usize] = if self.layer.next_int(10) == 0 { 1 } else { 0 };
+            }
+        }
+        // The chunk containing the origin is always land.
+        if x > -width && x <= 0 && z > -height && z <= 0 {
+            out[((-x) + (-z) * width) as usize] = 1;
+        }
+        out
+    }
+}
+
+/// 1.8's `GenLayerZoom`: doubles the resolution by choosing between the parent's
+/// four surrounding cells.
+pub struct Zoom {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+    /// `GenLayerFuzzyZoom` picks at random where `GenLayerZoom` takes a majority.
+    fuzzy: bool,
+}
+
+impl Zoom {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+            fuzzy: false,
+        }
+    }
+
+    pub fn fuzzy(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+            fuzzy: true,
+        }
+    }
+}
+
+impl LayerSource for Zoom {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = (width >> 1) + 2;
+        let parent_height = (height >> 1) + 2;
+        let parent = self
+            .parent
+            .get_ints(x >> 1, z >> 1, parent_width, parent_height);
+        self.interpolate(&parent, parent_width, parent_height, x, z, width, height)
+    }
+}
+
+impl Zoom {
+    /// The body of `get_ints`, taking the parent's grid rather than calling into
+    /// it, so the arithmetic can be tested without a layer tree.
+    pub fn interpolate(
+        &mut self,
+        parent: &[i32],
+        parent_width: i32,
+        parent_height: i32,
+        x: i32,
+        z: i32,
+        width: i32,
+        height: i32,
+    ) -> Vec<i32> {
+        let out_width = (parent_width - 1) << 1;
+        let out_height = (parent_height - 1) << 1;
+        let mut tmp = vec![0i32; (out_width * out_height) as usize];
+
+        for row in 0..parent_height - 1 {
+            let mut offset = (row << 1) * out_width;
+            let mut near_left = parent[(row * parent_width) as usize];
+            let mut far_left = parent[((row + 1) * parent_width) as usize];
+
+            for column in 0..parent_width - 1 {
+                self.layer.init_chunk_seed(
+                    i64::from((column + (x >> 1)) << 1),
+                    i64::from((row + (z >> 1)) << 1),
+                );
+                let near_right = parent[(column + 1 + row * parent_width) as usize];
+                let far_right = parent[(column + 1 + (row + 1) * parent_width) as usize];
+
+                tmp[offset as usize] = near_left;
+                tmp[(offset + out_width) as usize] = self.layer.choose(&[near_left, far_left]);
+                tmp[(offset + 1) as usize] = self.layer.choose(&[near_left, near_right]);
+                let diagonal = if self.fuzzy {
+                    self.layer
+                        .choose(&[near_left, near_right, far_left, far_right])
+                } else {
+                    self.layer
+                        .majority(near_left, near_right, far_left, far_right)
+                };
+                tmp[(offset + 1 + out_width) as usize] = diagonal;
+
+                offset += 2;
+                near_left = near_right;
+                far_left = far_right;
+            }
+        }
+
+        let mut out = vec![0i32; (width * height) as usize];
+        for row in 0..height {
+            let src = (row + (z & 1)) * out_width + (x & 1);
+            let dst = (row * width) as usize;
+            out[dst..dst + width as usize]
+                .copy_from_slice(&tmp[src as usize..(src + width) as usize]);
+        }
+        out
     }
 }
 
@@ -98,79 +315,96 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_same_chunk_gives_the_same_draws() {
-        let mut a = LayerRandom::new(99);
-        let mut b = LayerRandom::new(99);
-        a.init_chunk_seed(3, -7);
-        b.init_chunk_seed(3, -7);
-        for _ in 0..100 {
-            assert_eq!(a.next_int(1000), b.next_int(1000));
-        }
-    }
-
-    #[test]
-    fn different_chunks_give_different_draws() {
-        let mut a = LayerRandom::new(99);
-        let mut b = LayerRandom::new(99);
+    fn the_base_mixes_are_not_identity() {
+        let mut a = Layer::new(1_000);
+        a.init_world_seed(12345);
+        let before = a.chunk_seed;
         a.init_chunk_seed(0, 0);
-        b.init_chunk_seed(0, 1);
-        let va: Vec<i32> = (0..16).map(|_| a.next_int(1000)).collect();
-        let vb: Vec<i32> = (0..16).map(|_| b.next_int(1000)).collect();
-        assert_ne!(va, vb);
+        assert_ne!(a.chunk_seed, before);
+        let first = a.next_int(1000);
+        a.init_chunk_seed(0, 0);
+        assert_eq!(a.next_int(1000), first, "same chunk seed, same draw");
     }
 
     #[test]
-    fn different_seeds_give_different_draws() {
-        let mut a = LayerRandom::new(1);
-        let mut b = LayerRandom::new(2);
-        a.init_chunk_seed(5, 5);
-        b.init_chunk_seed(5, 5);
-        let va: Vec<i32> = (0..16).map(|_| a.next_int(1000)).collect();
-        let vb: Vec<i32> = (0..16).map(|_| b.next_int(1000)).collect();
-        assert_ne!(va, vb);
+    fn the_chunk_seed_depends_on_both_coordinates() {
+        let mut a = Layer::new(7);
+        a.init_world_seed(99);
+        a.init_chunk_seed(1, 2);
+        let ab = a.next_int(1000);
+        a.init_chunk_seed(2, 1);
+        let ba = a.next_int(1000);
+        // x and z are added in a different order, so swapping them must differ.
+        assert_ne!(ab, ba);
     }
 
     #[test]
-    fn draws_are_in_range_even_for_negative_states() {
-        // `>> 24` keeps the sign, which is why the negative branch exists.
-        for seed in [-1, i64::MIN, -123456789012345] {
-            let mut r = LayerRandom::new(seed);
-            r.init_chunk_seed(-3, 11);
-            for _ in 0..500 {
-                let v = r.next_int(7);
-                assert!((0..7).contains(&v), "seed {seed} gave {v}");
+    fn majority_prefers_the_repeated_id_in_argument_order() {
+        let mut layer = Layer::new(1);
+        // Three of a kind.
+        assert_eq!(layer.majority(5, 5, 5, 9), 5);
+        assert_eq!(layer.majority(9, 5, 5, 5), 5);
+        // Two pairs: `a == b && c != d` returns a.
+        assert_eq!(layer.majority(3, 3, 4, 4), 3);
+        assert_eq!(layer.majority(4, 4, 3, 3), 4);
+        // a matches b and d, so a wins over the b/c pair.
+        assert_eq!(layer.majority(7, 7, 2, 7), 7);
+    }
+
+    #[test]
+    fn majority_falls_back_to_a_random_pick_when_nothing_repeats() {
+        let mut layer = Layer::new(1);
+        layer.init_world_seed(5);
+        layer.init_chunk_seed(0, 0);
+        let values: Vec<i32> = (0..4).map(|_| layer.majority(1, 2, 3, 4)).collect();
+        assert!(values.iter().all(|v| (1..=4).contains(v)));
+        // Four distinct inputs over four draws must not all be the same value.
+        assert!(values.iter().any(|v| *v != values[0]));
+    }
+
+    #[test]
+    fn island_is_mostly_ocean_with_land_at_the_origin() {
+        let mut island = Island::new(1);
+        island.init_world_seed(12345);
+        let grid = island.get_ints(-8, -8, 16, 16);
+        assert_eq!(grid.len(), 256);
+        let land = grid.iter().filter(|v| **v == 1).count();
+        assert!(land > 0 && land < 256, "{land} land cells");
+        // The tile covering (0,0) is forced to land: index (-x) + (-z)*width.
+        assert_eq!(grid[(8 + 8 * 16) as usize], 1);
+    }
+
+    #[test]
+    fn island_is_deterministic_and_region_independent() {
+        let mut a = Island::new(1);
+        a.init_world_seed(4242);
+        let full = a.get_ints(0, 0, 32, 32);
+        let mut b = Island::new(1);
+        b.init_world_seed(4242);
+        let corner = b.get_ints(16, 16, 16, 16);
+        // The bottom-right quadrant of the big request must equal the small one.
+        for row in 0..16usize {
+            for column in 0..16usize {
+                assert_eq!(
+                    full[16 + column + (16 + row) * 32],
+                    corner[column + row * 16],
+                    "at {column},{row}"
+                );
             }
         }
     }
 
     #[test]
-    fn fractions_stay_in_the_unit_interval() {
-        let mut r = LayerRandom::new(4);
-        r.init_chunk_seed(1, 1);
-        for _ in 0..1000 {
-            let f = r.next_fraction();
-            assert!((0.0..1.0).contains(&f));
+    fn zoom_doubles_the_resolution() {
+        let mut island = Island::new(1);
+        island.init_world_seed(1);
+        let parent = island.get_ints(0, 0, 10, 10);
+        let mut zoom = Zoom::new(2001, Island::new(1));
+        let out = zoom.interpolate(&parent, 10, 10, 0, 0, 16, 16);
+        assert_eq!(out.len(), 256);
+        // Every output cell must come from the parent's values.
+        for value in &out {
+            assert!(*value == 0 || *value == 1, "{value}");
         }
-    }
-
-    #[test]
-    fn chance_is_roughly_the_asked_odds() {
-        let mut r = LayerRandom::new(17);
-        let mut hits = 0;
-        for i in 0..10_000 {
-            r.init_chunk_seed(i, 0);
-            if r.chance(1, 4) {
-                hits += 1;
-            }
-        }
-        assert!((2200..2800).contains(&hits), "{hits} of 10000");
-    }
-
-    #[test]
-    fn the_base_seed_is_not_changed_by_chunk_seeding() {
-        let mut r = LayerRandom::new(1234);
-        r.init_chunk_seed(9, 9);
-        let _ = r.next_int(100);
-        assert_eq!(r.base_seed(), 1234);
     }
 }

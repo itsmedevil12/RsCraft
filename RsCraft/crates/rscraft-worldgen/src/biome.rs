@@ -8,7 +8,7 @@
 //! snow. Selection follows vanilla's idea of a climate map — temperature,
 //! rainfall and a continentalness signal, with a separate hills signal that
 //! swaps in the hilly variant — and it uses vanilla's layer RNG
-//! ([`crate::layer::LayerRandom`]) for per-column jitter.
+//! (see `crate::layer`) for per-column jitter.
 //!
 //! # What is not
 //!
@@ -21,7 +21,6 @@
 use rscraft_world::Block;
 
 use crate::blocks::{self, SAND, SNOW};
-use crate::layer::LayerRandom;
 use crate::noise::Octaves;
 use crate::random::JavaRandom;
 
@@ -632,8 +631,6 @@ pub struct BiomeSource {
     continentalness: Octaves,
     hills: Octaves,
     river: Octaves,
-    /// Vanilla's layer generator, used for the per-column hill jitter.
-    layer: LayerRandom,
     seed: i64,
 }
 
@@ -658,7 +655,6 @@ impl BiomeSource {
             continentalness,
             hills,
             river,
-            layer: LayerRandom::new(seed),
             seed,
         }
     }
@@ -688,15 +684,6 @@ impl BiomeSource {
     /// The biome at a world column.
     pub fn biome_at(&self, world_x: i32, world_z: i32) -> &'static Biome {
         classify(self.climate(world_x, world_z))
-    }
-
-    /// Vanilla's layer RNG, seeded for one chunk column. Exposed so surface
-    /// decoration can jitter deterministically without touching the terrain
-    /// noise state.
-    pub fn layer_for(&self, chunk_x: i32, chunk_z: i32) -> LayerRandom {
-        let mut layer = self.layer.clone();
-        layer.init_chunk_seed(chunk_x, chunk_z);
-        layer
     }
 }
 
