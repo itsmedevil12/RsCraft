@@ -23,7 +23,7 @@ use crate::chunkmeshes::ChunkMeshes;
 use crate::collision::{WorldCollision, block_collision_boxes};
 use crate::gpu::WgpuBackend;
 use crate::inventory_ui::{InventoryLayout, InventoryScreen, draw_inventory};
-use crate::lighting::{LightingPool, light_neighbourhood, snapshot};
+use crate::lighting::{Baked, LightingPool, light_neighbourhood, snapshot};
 use crate::loader::{Loader, Stage};
 use crate::mesh::Mesh;
 use crate::rng::Rng;
@@ -43,7 +43,7 @@ use rscraft_world::flat::flat_world;
 use rscraft_world::world::{ChunkPos, local};
 use rscraft_world::{Block, CHUNK_HEIGHT};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
@@ -130,10 +130,12 @@ pub fn run_android(
     use winit::platform::android::EventLoopBuilderExtAndroid;
     crate::init_logging();
     // The jar goes into this app's private storage, never into the APK.
-    let cache = app
-        .internal_data_path()
-        .unwrap_or_else(|| std::env::temp_dir())
-        .join("mc-cache");
+    let cache = cache_base_from(
+        app.internal_data_path(),
+        app.external_data_path(),
+        std::env::temp_dir(),
+    )
+    .join("mc-cache");
     log::info!("asset cache: {}", cache.display());
     let mut builder = EventLoop::builder();
     builder.with_android_app(app);
@@ -148,9 +150,21 @@ fn run_with_event_loop(
     let mut app = App {
         state: None,
         cache_root,
+        paused: false,
     };
     event_loop.run_app(&mut app)?;
     Ok(())
+}
+
+/// Pick the Android storage root for the jar cache.
+///
+/// App-private internal storage is preferred; app-specific external storage is
+/// the fallback (writable without a permission on modern Android).
+/// `std::env::temp_dir()` is a last resort only, because it is usually not
+/// writable by an app.
+#[cfg(any(target_os = "android", test))]
+fn cache_base_from(internal: Option<PathBuf>, external: Option<PathBuf>, temp: PathBuf) -> PathBuf {
+    internal.or(external).unwrap_or(temp)
 }
 
 /// The keys the frame loop reads. Space/Ctrl/Shift are jump/sneak/sprint on foot
@@ -245,6 +259,8 @@ struct State {
     load_stage: Stage,
     /// Why textures are unavailable, when the load failed.
     load_error: Option<String>,
+    /// When the current loader started, for the watchdog.
+    load_started: Instant,
     /// Seconds since startup, for the progress spinner.
     spinner: f32,
     /// Sky and block light, updated incrementally after the initial bake.
@@ -310,6 +326,20 @@ impl State {
         }
     }
 
+    /// Start a fresh asset load after a failure, from the same cache root.
+    fn retry_load(&mut self, cache_root: &Path) {
+        self.load_error = None;
+        self.load_stage = Stage::Preparing;
+        self.load_started = Instant::now();
+        self.loader = Some(Loader::start(cache_root.to_path_buf()));
+        log::info!("retrying the asset load from {}", cache_root.display());
+    }
+
+    /// Keep the flat-colour fallback and hide the failure screen.
+    fn dismiss_load_error(&mut self) {
+        self.load_error = None;
+    }
+
     /// Rebuilds the meshes queued by [`Self::poll_lighting`], once per frame.
     fn flush_light_dirty(&mut self) {
         if self.light_dirty.is_empty() {
@@ -330,21 +360,31 @@ impl State {
     /// bake triggers one live relight when the queue drains.
     fn poll_lighting(&mut self) {
         let mut installed = false;
-        while let Some(baked) = self.lighting.poll() {
-            installed = true;
-            self.light
-                .install_chunk(&self.world, baked.pos, baked.light);
-            self.lit.insert(baked.pos);
-            if let Some(edits) = self.pending_edits.remove(&baked.pos) {
-                for (x, y, z) in edits {
-                    self.light.on_block_changed(&self.world, x, y, z);
+        while let Some(outcome) = self.lighting.poll() {
+            match outcome {
+                Baked::Chunk(baked) => {
+                    installed = true;
+                    self.light
+                        .install_chunk(&self.world, baked.pos, baked.light);
+                    self.lit.insert(baked.pos);
+                    if let Some(edits) = self.pending_edits.remove(&baked.pos) {
+                        for (x, y, z) in edits {
+                            self.light.on_block_changed(&self.world, x, y, z);
+                        }
+                    }
+                    // A face samples light from the cell in front of it, which
+                    // may be in a neighbour, so all nine chunks need work.
+                    for cp in light_neighbourhood(baked.pos) {
+                        if self.world.chunk(cp).is_some() {
+                            self.light_dirty.insert(cp);
+                        }
+                    }
                 }
-            }
-            // A face samples light from the cell in front of it, which may be
-            // in a neighbour, so all nine chunks around a new light need work.
-            for cp in light_neighbourhood(baked.pos) {
-                if self.world.chunk(cp).is_some() {
-                    self.light_dirty.insert(cp);
+                Baked::Failed(pos) => {
+                    // The worker panicked or the chunk vanished. Count the job
+                    // done and let the idle relight rebuild the light field.
+                    log::warn!("lighting failed for {pos:?}; scheduling a full relight");
+                    self.relight_when_idle = true;
                 }
             }
         }
@@ -563,11 +603,25 @@ pub struct App {
     state: Option<State>,
     /// Where the client jar is cached (desktop workspace cache or Android app dir).
     cache_root: PathBuf,
+    /// True between `suspended` and `resumed`: no input, no redraws.
+    paused: bool,
 }
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.state.is_some() {
+            // Android calls this again after a pause. The native window may be
+            // new, so the surface is recreated instead of merely reconfigured.
+            self.paused = false;
+            event_loop.set_control_flow(ControlFlow::Poll);
+            if let Some(state) = self.state.as_mut() {
+                state.last = Instant::now();
+                state.touch.cancel();
+                state.keys = Keys::default();
+                if let Err(e) = state.backend.recreate_surface() {
+                    log::error!("recreate surface after resume: {e}");
+                }
+            }
             return;
         }
         let attributes = Window::default_attributes()
@@ -605,7 +659,13 @@ impl ApplicationHandler for App {
         // Light the world on two worker threads. They read one shared snapshot,
         // so queueing every chunk costs one world clone; the results arrive over
         // the next frames and each one re-meshes its chunk and neighbours.
-        let mut lighting = LightingPool::new(2);
+        let mut lighting = match LightingPool::new(2) {
+            Ok(pool) => pool,
+            Err(e) => {
+                log::error!("light workers unavailable ({e}); lighting on the main thread");
+                LightingPool::empty()
+            }
+        };
         let shared = snapshot(&world);
         let mut light_chunks: Vec<ChunkPos> = world
             .chunks()
@@ -681,6 +741,7 @@ impl ApplicationHandler for App {
             loader: Some(Loader::start(self.cache_root.clone())),
             load_stage: Stage::Preparing,
             load_error: None,
+            load_started: Instant::now(),
             spinner: 0.0,
             light: LightEngine::new(),
             lighting,
@@ -693,6 +754,16 @@ impl ApplicationHandler for App {
             slider: DaylightSlider::new(width as f32, height as f32),
             slider_touch: None,
         };
+        if state.lighting.threads() == 0 {
+            // No worker thread could start: light the (small) world once here
+            // so the game is playable instead of dark.
+            state.light.relight_all(&state.world);
+            state.initial_lighting_done = true;
+            state.meshes =
+                ChunkMeshes::build_with_light(&state.world, state.textures.as_ref(), &state.light);
+            state.upload_mesh();
+            log::info!("lighting ready: main-thread fallback");
+        }
         state.player.yaw = mc_yaw_degrees(state.camera.yaw);
         {
             let ctx = WorldCollision::new(&state.world);
@@ -724,9 +795,19 @@ impl ApplicationHandler for App {
         _window_id: WindowId,
         event: WindowEvent,
     ) {
+        let cache_root = self.cache_root.clone();
+        let paused = self.paused;
         let Some(state) = self.state.as_mut() else {
             return;
         };
+        if let WindowEvent::CloseRequested = event {
+            event_loop.exit();
+            return;
+        }
+        // No input or redraw while the platform has us suspended.
+        if paused {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -748,6 +829,16 @@ impl ApplicationHandler for App {
                     },
                 ..
             } => {
+                if state.load_error.is_some() {
+                    if key_state == ElementState::Pressed {
+                        match code {
+                            KeyCode::KeyR => state.retry_load(&cache_root),
+                            KeyCode::Escape => state.dismiss_load_error(),
+                            _ => {}
+                        }
+                    }
+                    return;
+                }
                 if code == KeyCode::Escape {
                     if state.screen.open {
                         state.toggle_screen();
@@ -803,6 +894,12 @@ impl ApplicationHandler for App {
                 button,
                 ..
             } => {
+                if state.load_error.is_some() {
+                    if button_state == ElementState::Pressed {
+                        state.retry_load(&cache_root);
+                    }
+                    return;
+                }
                 if state.screen.open {
                     return;
                 }
@@ -827,6 +924,18 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Touch(touch) => {
                 let pos = (touch.location.x, touch.location.y);
+                if state.load_error.is_some() {
+                    if touch.phase == TouchPhase::Started {
+                        let (w, h) = state.backend.size();
+                        let (retry, dismiss) = load_failed_buttons((w as f32, h as f32));
+                        if rect_contains(retry, pos) {
+                            state.retry_load(&cache_root);
+                        } else if rect_contains(dismiss, pos) {
+                            state.dismiss_load_error();
+                        }
+                    }
+                    return;
+                }
                 match touch.phase {
                     TouchPhase::Started => {
                         if !state.screen.open && state.slider.hit(pos) {
@@ -883,6 +992,16 @@ impl ApplicationHandler for App {
                 state.layout = TouchLayout::new(width as f32, height as f32);
                 state.slider = DaylightSlider::new(width as f32, height as f32);
                 state.spinner += frame_dt;
+
+                // A hung download must not keep the progress screen up
+                // forever; after five minutes the retry screen takes over.
+                if state.loader.is_some()
+                    && state.load_started.elapsed() > std::time::Duration::from_secs(300)
+                {
+                    log::warn!("asset load timed out after 300 s");
+                    state.load_error = Some("the asset download timed out".to_string());
+                    state.loader = None;
+                }
 
                 // Install any light baked since the last frame. This can
                 // re-mesh chunks, so it runs before the frame's draw setup.
@@ -1055,8 +1174,11 @@ impl ApplicationHandler for App {
                     .draw(&mut state.overlay, pixel_screen, state.daylight);
 
                 // A first-run download (Android) or a cold bake shows a progress
-                // screen over everything until the textures are ready.
-                if state.loader.is_some() {
+                // screen over everything until the textures are ready. A failure
+                // leaves a retry/dismiss screen instead of hiding silently.
+                if state.load_error.is_some() {
+                    draw_load_failed(&mut state.overlay, (width as f32, height as f32));
+                } else if state.loader.is_some() {
                     draw_progress(
                         &mut state.overlay,
                         (width as f32, height as f32),
@@ -1088,7 +1210,11 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        // Stop redrawing and polling while the platform has us in the
+        // background; `resumed` puts the loop back into `Poll`.
+        self.paused = true;
+        event_loop.set_control_flow(ControlFlow::Wait);
         if let Some(state) = self.state.as_mut() {
             state.touch.cancel();
             state.keys = Keys::default();
@@ -1101,6 +1227,9 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+        if self.paused {
+            return;
+        }
         if let Some(state) = self.state.as_mut() {
             let size = state.window.inner_size();
             if (size.width, size.height) != state.backend.size() {
@@ -1292,6 +1421,103 @@ fn draw_progress(out: &mut Overlay, screen: (f32, f32), stage: &Stage, seconds: 
     }
 }
 
+/// Retry and dismiss button rectangles for the load-failure screen.
+fn load_failed_buttons(screen: (f32, f32)) -> ([f32; 4], [f32; 4]) {
+    let (w, h) = screen;
+    let bw = (w * 0.18).clamp(96.0, 240.0);
+    let bh = (h * 0.075).clamp(34.0, 72.0);
+    let cx = w * 0.5;
+    let y = h * 0.60;
+    (
+        [cx - bw - bw * 0.08, y, cx - bw * 0.08, y + bh],
+        [cx + bw * 0.08, y, cx + bw + bw * 0.08, y + bh],
+    )
+}
+
+/// Pixel hit test for a button rectangle.
+fn rect_contains(r: [f32; 4], p: (f64, f64)) -> bool {
+    let (x, y) = (p.0 as f32, p.1 as f32);
+    x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]
+}
+
+/// The asset-load failure screen: retry or keep playing with flat colours.
+/// There is no font, so the two buttons are symbolic (plus = retry, cross =
+/// dismiss).
+fn draw_load_failed(out: &mut Overlay, screen: (f32, f32)) {
+    let (w, h) = screen;
+    out.rect(screen, 0.0, 0.0, w, h, [14, 10, 12, 235]);
+
+    let accent_w = (w * 0.10).max(40.0);
+    let accent_h = (h * 0.008).max(3.0);
+    out.rect(
+        screen,
+        (w - accent_w) * 0.5,
+        h * 0.36,
+        (w + accent_w) * 0.5,
+        h * 0.36 + accent_h,
+        [220, 70, 70, 235],
+    );
+
+    let (retry, dismiss) = load_failed_buttons(screen);
+    out.rect(
+        screen,
+        retry[0],
+        retry[1],
+        retry[2],
+        retry[3],
+        [70, 150, 90, 255],
+    );
+    out.rect(
+        screen,
+        dismiss[0],
+        dismiss[1],
+        dismiss[2],
+        dismiss[3],
+        [90, 90, 100, 255],
+    );
+
+    let (rx, ry) = ((retry[0] + retry[2]) * 0.5, (retry[1] + retry[3]) * 0.5);
+    let r = (retry[3] - retry[1]) * 0.22;
+    out.rect(
+        screen,
+        rx - r,
+        ry - 2.0,
+        rx + r,
+        ry + 2.0,
+        [240, 245, 240, 240],
+    );
+    out.rect(
+        screen,
+        rx - 2.0,
+        ry - r,
+        rx + 2.0,
+        ry + r,
+        [240, 245, 240, 240],
+    );
+
+    let (dx, dy) = (
+        (dismiss[0] + dismiss[2]) * 0.5,
+        (dismiss[1] + dismiss[3]) * 0.5,
+    );
+    let d = (dismiss[3] - dismiss[1]) * 0.18;
+    out.rect(
+        screen,
+        dx - d,
+        dy - 2.0,
+        dx + d,
+        dy + 2.0,
+        [225, 225, 230, 230],
+    );
+    out.rect(
+        screen,
+        dx - 2.0,
+        dy - d,
+        dx + 2.0,
+        dy + d,
+        [225, 225, 230, 230],
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1326,5 +1552,21 @@ mod tests {
             Some(Block::new(1, 1))
         );
         assert_eq!(inventory.selected_slot(), 0);
+    }
+
+    #[test]
+    fn the_cache_base_prefers_internal_then_external_then_temp() {
+        let internal = PathBuf::from("/data/user/0/dev.rscraft.play/files");
+        let external = PathBuf::from("/storage/emulated/0/Android/data/dev.rscraft.play/files");
+        let temp = PathBuf::from("/tmp");
+        assert_eq!(
+            cache_base_from(Some(internal.clone()), Some(external.clone()), temp.clone()),
+            internal
+        );
+        assert_eq!(
+            cache_base_from(None, Some(external.clone()), temp.clone()),
+            external
+        );
+        assert_eq!(cache_base_from(None, None, temp.clone()), temp);
     }
 }

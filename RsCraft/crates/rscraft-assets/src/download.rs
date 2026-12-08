@@ -286,17 +286,94 @@ fn download_to(
     Ok(hasher.hexdigest())
 }
 
-fn read_or_fetch(path: &Path, url: &str) -> Result<Vec<u8>> {
-    if path.is_file() {
-        Ok(fs::read(path)?)
-    } else {
-        let bytes = fetch_bytes(url)?;
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(path, &bytes)?;
-        Ok(bytes)
+/// Write `bytes` to `path` by way of a sibling temp file and `rename`.
+///
+/// The manifest and version JSON are read on the next launch, so a process kill
+/// mid-write must not leave a truncated file behind: a truncated manifest used
+/// to fail parsing forever. `rename` is atomic on POSIX filesystems.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
     }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("cache");
+    let tmp = path.with_file_name(format!(
+        ".{name}.tmp.{}.{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+    }
+    match fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            Err(e.into())
+        }
+    }
+}
+
+/// Read the cached manifest, refetching when it is missing, corrupt, or does not
+/// list `version`.
+///
+/// `fetch` is injected so the corruption path is testable without a network.
+fn load_manifest_with(
+    path: &Path,
+    version: &str,
+    fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>>,
+) -> Result<Manifest> {
+    if let Ok(bytes) = fs::read(path) {
+        if let Ok(manifest) = Manifest::parse(&bytes) {
+            if manifest.find(version).is_some() {
+                return Ok(manifest);
+            }
+        }
+        // Corrupt or stale: fall through and replace it.
+    }
+    let bytes = fetch(VERSION_MANIFEST_URL)?;
+    let manifest = Manifest::parse(&bytes)?;
+    write_atomic(path, &bytes)?;
+    Ok(manifest)
+}
+
+fn load_manifest(cache: &Cache, version: &str) -> Result<Manifest> {
+    load_manifest_with(&cache.manifest_path(), version, &mut fetch_bytes)
+}
+
+/// Read the cached version JSON, refetching when it is missing, does not match
+/// its SHA1, or does not parse.
+fn load_version_json_with(
+    path: &Path,
+    entry: &VersionEntry,
+    fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    if let Ok(bytes) = fs::read(path) {
+        let sha_ok = match &entry.sha1 {
+            Some(expected) => sha1_hex(&bytes).eq_ignore_ascii_case(expected),
+            None => true,
+        };
+        if sha_ok && VersionJson::parse(&bytes).is_ok() {
+            return Ok(bytes);
+        }
+    }
+    let fresh = fetch(&entry.url)?;
+    if let Some(expected) = &entry.sha1 {
+        let actual = sha1_hex(&fresh);
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(Error::Sha1Mismatch {
+                expected: expected.clone(),
+                actual,
+            });
+        }
+    }
+    // Parse before caching, so a broken response is never written.
+    VersionJson::parse(&fresh)?;
+    write_atomic(path, &fresh)?;
+    Ok(fresh)
 }
 
 /// Make sure the client jar for `version` is in the cache, verified.
@@ -318,42 +395,18 @@ pub fn ensure_client_jar_with_progress(
 ) -> Result<PathBuf> {
     fs::create_dir_all(cache.version_dir(version))?;
 
-    // 1. Manifest.
-    let manifest = {
-        let path = cache.manifest_path();
-        let bytes = read_or_fetch(&path, VERSION_MANIFEST_URL)?;
-        let manifest = Manifest::parse(&bytes)?;
-        if manifest.find(version).is_some() {
-            manifest
-        } else {
-            // A stale cached manifest may predate `version`; refetch once.
-            let bytes = fetch_bytes(VERSION_MANIFEST_URL)?;
-            fs::write(&path, &bytes)?;
-            Manifest::parse(&bytes)?
-        }
-    };
+    // 1. Manifest. A cached file is used only if it parses and lists the
+    //    version; otherwise it is refetched and replaced atomically.
+    let manifest = load_manifest(cache, version)?;
     let entry = manifest
         .find(version)
         .cloned()
         .ok_or_else(|| Error::VersionNotFound(version.to_owned()))?;
 
-    // 2. Version JSON, checked against the manifest's own SHA1.
+    // 2. Version JSON, checked against the manifest's own SHA1 (and re-parsed
+    //    on load so a truncated cache is refetched).
     let version_path = cache.version_json_path(version);
-    let mut version_bytes = read_or_fetch(&version_path, &entry.url)?;
-    if let Some(expected) = &entry.sha1 {
-        if !sha1_hex(&version_bytes).eq_ignore_ascii_case(expected) {
-            let fresh = fetch_bytes(&entry.url)?;
-            let actual = sha1_hex(&fresh);
-            if !actual.eq_ignore_ascii_case(expected) {
-                return Err(Error::Sha1Mismatch {
-                    expected: expected.clone(),
-                    actual,
-                });
-            }
-            fs::write(&version_path, &fresh)?;
-            version_bytes = fresh;
-        }
-    }
+    let version_bytes = load_version_json_with(&version_path, &entry, &mut fetch_bytes)?;
     let version_json = VersionJson::parse(&version_bytes)?;
     let client = &version_json.client;
 
@@ -466,5 +519,55 @@ mod tests {
                 || std::env::var_os("RSCRAFT_MC_CACHE").is_some(),
             "{text}"
         );
+    }
+
+    #[test]
+    fn atomic_writes_replace_the_file_and_leave_no_temp() {
+        let dir = std::env::temp_dir().join(format!("rscraft-atomic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("manifest.json");
+
+        write_atomic(&path, b"one").unwrap();
+        write_atomic(&path, b"two").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"two");
+
+        let leftovers = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+            .count();
+        assert_eq!(leftovers, 0, "temp files remain");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_corrupt_cached_manifest_is_refetched_and_replaced() {
+        let dir = std::env::temp_dir().join(format!("rscraft-manifest-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(MANIFEST_FILE);
+        fs::write(&path, b"{ truncated, not json").unwrap();
+
+        let mut calls = 0;
+        let manifest = load_manifest_with(&path, "1.8.9", &mut |url| {
+            assert_eq!(url, VERSION_MANIFEST_URL);
+            calls += 1;
+            Ok(MANIFEST.as_bytes().to_vec())
+        })
+        .unwrap();
+        assert_eq!(calls, 1, "the corrupt cache must be refetched once");
+        assert!(manifest.find("1.8.9").is_some());
+        assert_eq!(fs::read(&path).unwrap(), MANIFEST.as_bytes());
+
+        // The rewritten cache is used on the next load, with no fetch.
+        let mut second_calls = 0;
+        load_manifest_with(&path, "1.8.9", &mut |_| {
+            second_calls += 1;
+            Ok(Vec::new())
+        })
+        .unwrap();
+        assert_eq!(second_calls, 0);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

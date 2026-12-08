@@ -28,6 +28,9 @@ struct Globals {
 }
 
 pub struct WgpuBackend {
+    instance: wgpu::Instance,
+    /// Kept so the surface can be recreated after Android destroys the window.
+    window: Arc<Window>,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -79,7 +82,7 @@ impl WgpuBackend {
         // `Arc<Window>` keeps the surface valid for `'static`, which is what
         // `create_surface` needs on every backend.
         let surface = instance
-            .create_surface(window)
+            .create_surface(Arc::clone(&window))
             .map_err(|e| BackendError(format!("create surface: {e}")))?;
 
         // Some Android drivers refuse a high-performance request while still
@@ -339,6 +342,8 @@ impl WgpuBackend {
         });
 
         let mut backend = Self {
+            instance,
+            window,
             surface,
             device,
             queue,
@@ -389,6 +394,27 @@ impl WgpuBackend {
 
     pub fn size(&self) -> (u32, u32) {
         (self.config.width, self.config.height)
+    }
+
+    /// Recreates the surface against the current native window.
+    ///
+    /// Android destroys the native window when the app is paused and hands a
+    /// new one to the Rust `Window` on resume. Reconfiguring the old surface
+    /// would keep presenting into a dead window, so a fresh surface is made
+    /// from the (still valid) `Window` and configured with the same size and
+    /// format.
+    pub fn recreate_surface(&mut self) -> Result<(), BackendError> {
+        self.surface = self
+            .instance
+            .create_surface(Arc::clone(&self.window))
+            .map_err(|e| BackendError(format!("recreate surface: {e}")))?;
+        self.surface.configure(&self.device, &self.config);
+        log::info!(
+            "surface recreated at {}x{}",
+            self.config.width,
+            self.config.height
+        );
+        Ok(())
     }
 
     /// The adapter the backend picked, for a log line.
