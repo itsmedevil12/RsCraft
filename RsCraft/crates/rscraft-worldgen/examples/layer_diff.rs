@@ -8,7 +8,8 @@
 //! names the layer that caused it. Exits non-zero on any difference.
 
 use rscraft_worldgen::layer::{
-    AddIsland, AddSnow, Island, LayerSource, RemoveTooMuchOcean, Zoom,
+    AddIsland, AddMushroomIsland, AddSnow, DeepOcean, Edge, EdgeMode, Island, LayerSource,
+    RemoveTooMuchOcean, Zoom,
 };
 
 /// Builds the stack up to `stage`, mirroring `GenLayer.func_180781_a`.
@@ -41,6 +42,30 @@ fn build(stage: u8) -> Box<dyn LayerSource> {
     if stage >= 10 {
         layer = Box::new(AddIsland::new(3, layer));
     }
+    if stage >= 11 {
+        layer = Box::new(Edge::new(2, layer, EdgeMode::CoolWarm));
+    }
+    if stage >= 12 {
+        layer = Box::new(Edge::new(2, layer, EdgeMode::HeatIce));
+    }
+    if stage >= 13 {
+        layer = Box::new(Edge::new(3, layer, EdgeMode::Special));
+    }
+    if stage >= 14 {
+        layer = Box::new(Zoom::new(2002, layer));
+    }
+    if stage >= 15 {
+        layer = Box::new(Zoom::new(2003, layer));
+    }
+    if stage >= 16 {
+        layer = Box::new(AddIsland::new(4, layer));
+    }
+    if stage >= 17 {
+        layer = Box::new(AddMushroomIsland::new(5, layer));
+    }
+    if stage >= 18 {
+        layer = Box::new(DeepOcean::new(4, layer));
+    }
     layer
 }
 
@@ -67,7 +92,7 @@ fn main() {
     };
 
     let mut cases: Vec<(String, Vec<i32>, Vec<i32>)> = Vec::new();
-    for stage in 2u8..=10 {
+    for stage in 2u8..=18 {
         cases.push((
             format!("S{stage}"),
             expected(&text, &format!("S{stage}")),
@@ -75,14 +100,14 @@ fn main() {
         ));
     }
     cases.push((
-        "S10_NEG".to_string(),
-        expected(&text, "S10_NEG"),
-        run(10, -20, -12),
+        "S18_NEG".to_string(),
+        expected(&text, "S18_NEG"),
+        run(18, -20, -12),
     ));
     cases.push((
-        "S10_ODD".to_string(),
-        expected(&text, "S10_ODD"),
-        run(10, 3, 5),
+        "S18_ODD".to_string(),
+        expected(&text, "S18_ODD"),
+        run(18, 3, 5),
     ));
 
     let mut total = 0usize;

@@ -619,6 +619,129 @@ impl LayerSource for DeepOcean {
     }
 }
 
+/// Which neighbour rule `GenLayerEdge` applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EdgeMode {
+    /// Land next to a cold or frozen cell becomes the "cool" group.
+    CoolWarm,
+    /// Frozen cells next to land or the "cool" group become "heat/ice".
+    HeatIce,
+    /// Packs a rarity variant into bits 8-11; changes no group ids.
+    Special,
+}
+
+/// 1.8's `GenLayerEdge`.
+///
+/// The three modes are three different methods sharing a class. `CoolWarm` and
+/// `Special` both draw a chunk seed per cell; `HeatIce` draws nothing at all.
+///
+/// `Special` is the one to be careful with: it ORs `(1 + nextInt(15)) << 8 & 3840`
+/// into the value, so ids can exceed 255 and carry a variant in bits 8-11. Those
+/// bits select mutated biome variants later, so they must survive verbatim and be
+/// masked only where a plain biome id is needed.
+pub struct Edge {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+    mode: EdgeMode,
+}
+
+impl Edge {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static, mode: EdgeMode) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+            mode,
+        }
+    }
+}
+
+impl LayerSource for Edge {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        match self.mode {
+            EdgeMode::CoolWarm => self.cool_warm(x, z, width, height),
+            EdgeMode::HeatIce => self.heat_ice(x, z, width, height),
+            EdgeMode::Special => self.special(x, z, width, height),
+        }
+    }
+}
+
+impl Edge {
+    fn cool_warm(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                let mut centre = parent[(column + 1 + (row + 1) * parent_width) as usize];
+                if centre == 1 {
+                    let neighbours = [
+                        parent[(column + 1 + row * parent_width) as usize],
+                        parent[(column + 2 + (row + 1) * parent_width) as usize],
+                        parent[(column + (row + 1) * parent_width) as usize],
+                        parent[(column + 1 + (row + 2) * parent_width) as usize],
+                    ];
+                    if neighbours.iter().any(|v| *v == 3 || *v == 4) {
+                        centre = 2;
+                    }
+                }
+                out[(column + row * width) as usize] = centre;
+            }
+        }
+        out
+    }
+
+    fn heat_ice(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                let mut centre = parent[(column + 1 + (row + 1) * parent_width) as usize];
+                if centre == 4 {
+                    let neighbours = [
+                        parent[(column + 1 + row * parent_width) as usize],
+                        parent[(column + 2 + (row + 1) * parent_width) as usize],
+                        parent[(column + (row + 1) * parent_width) as usize],
+                        parent[(column + 1 + (row + 2) * parent_width) as usize],
+                    ];
+                    if neighbours.iter().any(|v| *v == 1 || *v == 2) {
+                        centre = 3;
+                    }
+                }
+                out[(column + row * width) as usize] = centre;
+            }
+        }
+        out
+    }
+
+    fn special(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent = self.parent.get_ints(x, z, width, height);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                let mut value = parent[(column + row * width) as usize];
+                if value != 0 && self.layer.next_int(13) == 0 {
+                    value |= ((1 + self.layer.next_int(15)) << 8) & 3840;
+                }
+                out[(column + row * width) as usize] = value;
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
