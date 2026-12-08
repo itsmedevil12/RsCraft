@@ -1116,10 +1116,13 @@ impl BiomeEdge {
         if !biome_equal(centre, from) {
             return false;
         }
+        // The bytecode tests the neighbours against `from`, not against the
+        // replacement: iload 9 / iload 7 / func_151634_b. Testing against `to`
+        // reads the same in the decompiled source but converts far too much.
         let compatible = neighbours
             .iter()
-            .all(|n| temperature_compatible(*n, to));
-        out[index] = if compatible { to } else { centre };
+            .all(|n| temperature_compatible(*n, from));
+        out[index] = if compatible { centre } else { to };
         true
     }
 
@@ -1137,8 +1140,9 @@ impl BiomeEdge {
         if centre != from {
             return false;
         }
-        let all = neighbours.iter().all(|n| biome_equal(*n, to));
-        out[index] = if all { to } else { centre };
+        // Likewise `func_151635_b` compares neighbours with `from` (iload 7).
+        let all = neighbours.iter().all(|n| biome_equal(*n, from));
+        out[index] = if all { centre } else { to };
         true
     }
 }
@@ -1723,25 +1727,27 @@ pub fn overworld(seed: i64) -> Box<dyn LayerSource> {
     land = Box::new(AddIsland::new(4, land));
     land = Box::new(AddMushroomIsland::new(5, land));
     land = Box::new(DeepOcean::new(4, land));
+    // `GenLayerZoom.func_75915_a(1000, V1, 0)` applies no zooms, so the identity.
+    let mut land = land;
 
-    // The river branch starts from the land chain, not from the biome branch.
-    let river_parent = |parent: Box<dyn LayerSource>| {
-        let mut river: Box<dyn LayerSource> = Box::new(RiverInit::new(100, parent));
-        river = Box::new(Zoom::new(1000, river));
-        river = Box::new(Zoom::new(1001, river));
-        river
-    };
-    let river_zoomed = river_parent(layer_land_copy());
+    // The river field is seeded from the land chain, not from the biome chain, and
+    // runs at a different resolution: two zooms feed Hills, then four more bring it
+    // to 1:64 to match the biome branch, and only then does `River` threshold it.
+    let mut river_init: Box<dyn LayerSource> = Box::new(RiverInit::new(100, layer_land_copy()));
+    river_init = Box::new(Zoom::new(1000, river_init));
+    river_init = Box::new(Zoom::new(1001, river_init));
+    let mut river_mask: Box<dyn LayerSource> = Box::new(RiverInit::new(100, layer_land_copy()));
+    river_mask = Box::new(Zoom::new(1000, river_mask));
+    river_mask = Box::new(Zoom::new(1001, river_mask));
 
-    let mut biome = land;
-    // func_75915_a(1000, parent, 0) is the identity, so RiverInit feeds Biome.
-    biome = Box::new(RiverInit::new(100, biome));
-    biome = Box::new(BiomeLayer::new(200, biome));
+    // `GenLayerBiome`'s parent is the land layer itself. Putting `RiverInit` in
+    // front of it (as an earlier draft did) still matches a hand-built Java chain
+    // that makes the same mistake, which is exactly how it survived verification.
+    let mut biome: Box<dyn LayerSource> = Box::new(BiomeLayer::new(200, land));
     biome = Box::new(Zoom::new(1000, biome));
     biome = Box::new(Zoom::new(1001, biome));
     biome = Box::new(BiomeEdge::new(1000, biome));
-    let hills_river = river_zoomed;
-    biome = Box::new(Hills::new(1000, biome, hills_river));
+    biome = Box::new(Hills::new(1000, biome, river_init));
     biome = Box::new(RareBiome::new(1001, biome));
     biome = Box::new(Zoom::new(1000, biome));
     biome = Box::new(AddIsland::new(3, biome));
@@ -1749,11 +1755,15 @@ pub fn overworld(seed: i64) -> Box<dyn LayerSource> {
     biome = Box::new(Shore::new(1000, biome));
     biome = Box::new(Zoom::new(1002, biome));
     biome = Box::new(Zoom::new(1003, biome));
-    biome = Box::new(Smooth::new(1000, biome));
+    let biome: Box<dyn LayerSource> = Box::new(Smooth::new(1000, biome));
 
-    let mut mask = river_parent(layer_land_copy());
+    let mut mask = river_mask;
+    mask = Box::new(Zoom::new(1000, mask));
+    mask = Box::new(Zoom::new(1001, mask));
+    mask = Box::new(Zoom::new(1002, mask));
+    mask = Box::new(Zoom::new(1003, mask));
     mask = Box::new(River::new(1, mask));
-    mask = Box::new(Smooth::new(1000, mask));
+    let mask: Box<dyn LayerSource> = Box::new(Smooth::new(1000, mask));
 
     let mut all: Box<dyn LayerSource> = Box::new(RiverMix::new(100, biome, mask));
     all = Box::new(VoronoiZoom::new(10, all));
