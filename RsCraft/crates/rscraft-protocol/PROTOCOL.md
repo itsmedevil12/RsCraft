@@ -2,9 +2,10 @@
 
 This crate implements the small, self-contained slice of the 1.8.9 wire protocol
 that RsCraft needs to list a server, create an offline-mode session, stay
-connected and understand the first world packets. It is **not** a full protocol
-implementation: there is no online-mode encryption, no NBT, no entity or
-inventory tracking and no play-state authentication flow.
+connected and understand the first world packets and the interactions needed to
+play. It is **not** a full protocol implementation: there is no online-mode
+encryption, no interpreted NBT (item-slot NBT is preserved as raw bytes), no
+entity metadata interpretation and no play-state authentication flow.
 
 The source of record is the 1.8.9 / 1.8 protocol (protocol version **47**). The
 1.8 data files in PrismarineJS minecraft-data say `"version": 47` and
@@ -131,11 +132,30 @@ Compression, and returns Login Success. An Encryption Request is reported as
 | `0x00` | Keep Alive | VarInt id | `KeepAlive` |
 | `0x01` | Join Game | Int entityId, UByte gamemode, Byte dimension, UByte difficulty, UByte maxPlayers, String levelType (≤16), Bool reducedDebugInfo | `JoinGame` |
 | `0x02` | Chat Message | String JSON (≤32767), Byte position | `ChatMessage` |
+| `0x06` | Update Health | Float health, VarInt food, Float food saturation | `UpdateHealth` |
 | `0x08` | Player Position And Look | Double x, y, z; Float yaw, pitch; Byte flags | `PlayerPositionLook` |
+| `0x09` | Held Item Change | Byte slot | `HeldItemChange` |
+| `0x0C` | Named Entity Spawn | VarInt entityId, UUID, Int x/y/z (1/32), Byte yaw/pitch, Short currentItem, metadata rest | `NamedEntitySpawn` |
+| `0x0E` | Spawn Object | VarInt entityId, Byte type, Int x/y/z (1/32), Byte pitch/yaw, Int objectData, optional Velocity | `SpawnObject` |
+| `0x0F` | Spawn Mob | VarInt entityId, UByte type, Int x/y/z (1/32), Byte yaw/pitch/headPitch, Velocity, metadata rest | `SpawnMob` |
+| `0x11` | Spawn Experience Orb | VarInt entityId, Int x/y/z (1/32), Short count | `SpawnExperienceOrb` |
+| `0x12` | Entity Velocity | VarInt entityId, Short x/y/z velocity | `EntityVelocity` |
+| `0x13` | Destroy Entities | VarInt count, count × VarInt entityId | `DestroyEntities` |
+| `0x14` | Entity | — | `Entity` |
+| `0x15` | Entity Relative Move | VarInt entityId, Byte dx/dy/dz (1/32), Bool onGround | `EntityRelativeMove` |
+| `0x16` | Entity Look | VarInt entityId, Byte yaw/pitch, Bool onGround | `EntityLook` |
+| `0x17` | Entity Move And Look | VarInt entityId, Byte dx/dy/dz, yaw/pitch, Bool onGround | `EntityMoveLook` |
+| `0x18` | Entity Teleport | VarInt entityId, Int x/y/z (1/32), Byte yaw/pitch, Bool onGround | `EntityTeleport` |
+| `0x19` | Entity Head Look | VarInt entityId, Byte headYaw | `EntityHeadLook` |
 | `0x21` | Chunk Data | Int chunkX, Int chunkZ, Bool groundUp, UShort primaryBitMask, VarInt dataSize, byte[] data | `ChunkData` |
 | `0x22` | Multi Block Change | Int chunkX, Int chunkZ, VarInt count, records `(UByte horizontal, UByte y, VarInt blockState)` | `MultiBlockChange` |
 | `0x23` | Block Change | Position location, VarInt blockState | `BlockChange` |
 | `0x26` | Map Chunk Bulk | Bool skyLightSent, VarInt count, count × `(Int x, Int z, UShort primaryBitMask)`, byte[] data | `MapChunkBulk` |
+| `0x2D` | Open Window | UByte windowId, String inventoryType (≤32), String title (≤32), UByte slotCount, optional Int entityId for `EntityHorse` | `OpenWindow` |
+| `0x2E` | Close Window | UByte windowId | `CloseWindow` |
+| `0x2F` | Set Slot | Byte windowId, Short slot, Slot item | `SetSlot` |
+| `0x30` | Window Items | UByte windowId, Short count, count × Slot | `WindowItems` |
+| `0x32` | Confirm Transaction | Byte windowId, Short action, Bool accepted | `ConfirmTransaction` |
 | `0x40` | Disconnect | String JSON reason | `PlayDisconnect` |
 | `0x46` | Set Compression | VarInt threshold | `SetCompression` |
 
@@ -148,12 +168,50 @@ so a join loop can skip packets it does not understand.
 |---|---|---|---|
 | `0x00` | Keep Alive | VarInt id | `KeepAlive` |
 | `0x01` | Chat Message | String message (≤100) | `ServerboundChat` |
+| `0x03` | Flying | Bool onGround | `ServerboundFlying` |
+| `0x04` | Player Position | Double x, y, z; Bool onGround | `ServerboundPosition` |
+| `0x05` | Player Look | Float yaw, pitch; Bool onGround | `ServerboundLook` |
 | `0x06` | Player Position And Look | Double x, y, z; Float yaw, pitch; Bool onGround | `ServerboundPositionLook` |
+| `0x07` | Block Dig | VarInt status (0 start, 1 cancel, 2 finish, …), Position location, Byte face | `BlockDig` |
+| `0x08` | Block Place | Position location, Byte direction, Slot heldItem, Byte cursorX/Y/Z | `BlockPlace` |
+| `0x09` | Held Item Change | Short slot | `ServerboundHeldItemChange` |
+| `0x0A` | Animation | — | `Animation` |
+| `0x0D` | Close Window | UByte windowId | `ServerboundCloseWindow` |
+| `0x0E` | Window Click | UByte windowId, Short slot, Byte mouseButton, Short action, Byte mode, Slot clickedItem | `WindowClick` |
+| `0x0F` | Confirm Transaction | UByte windowId, Short action, Bool accepted | `ServerboundConfirmTransaction` |
 
 The position/look reply echoes the clientbound coordinates and yaw/pitch with
 `onGround = true`. 1.8's relative flags (`0x08` packet) are exposed on
 `PlayerPositionLook::flags`; the CLI omits the relative adjustment because it
 has no prior position before the first teleport.
+
+## Entity and inventory details
+
+Entity positions in spawn, teleport and velocity packets are **fixed point**:
+spawn/teleport coordinates are `i32 / 32` blocks, relative-move deltas are
+`i8 / 32` blocks, and velocity is `i16 / 8000` blocks per tick. The Rust types
+keep the raw integers so a caller can decide how much precision it needs;
+`SpawnObject.velocity` is `Some` exactly when `object_data != 0`, matching 1.8's
+conditional field.
+
+Entity metadata (`0x0C`, `0x0F`) is last in its packet and is preserved as raw
+bytes, including its `0x7F` terminator. It is not interpreted.
+
+A slot (`SlotData`) is:
+
+```text
+Short itemId          // -1 = empty, and then nothing follows
+if itemId != -1:
+  Byte  count
+  Short damage
+  NBT   tag           // full tag: type, root name, payload
+```
+
+The NBT walker understands all twelve 1.8 tag types and only computes the
+length; the bytes are stored verbatim in `SlotData::nbt`. A root `TAG_End`
+byte (0) is the empty tag. Arrays, lists and compounds are length-checked, and
+nesting is capped at 512 levels. `Window Items` has its own `Short` slot count
+(not a VarInt), so a truncated or negative count is rejected before allocation.
 
 ## Chunk data (`0x21`) and bulk chunks (`0x26`)
 
@@ -190,11 +248,12 @@ the packed 26/12/26-bit `Position`.
 
 - **No online mode.** Encryption Request/Response, Mojang session auth and
   profile keys are out of scope. Offline-mode servers only.
-- No NBT and therefore no item stacks, tile entities, entity metadata or
-  `0x49` Update Entity NBT.
-- No play-state plugin channels, client settings, inventory, entity movement,
-  combat, time, health, respawn, sound or scoreboard packets. Unknown
-  clientbound play ids are skipped by the CLI.
+- NBT is walked only to find the end of an item slot; tag contents are not
+  interpreted and tile entities / `0x49` Update Entity NBT are not decoded.
+- Entity metadata is opaque bytes, not a property map.
+- No play-state plugin channels, client settings, combat, time, respawn, sound
+  or scoreboard packets. Unknown clientbound play ids are preserved as
+  `Unknown` and skipped by the CLI.
 - No packet rewriting for proxies and no legacy (`0xFE`) server-list ping.
 - Chunk sections are decoded eagerly to `Vec<u16>`; no palette or lighting
   application is performed. That is a data-layer concern for another crate.
@@ -223,12 +282,24 @@ Tested byte-for-byte / round-trip in `cargo test`:
   Data packet, Block Change, Multi Block Change, chat, keep alive and
   disconnect. The `status` and `join` CLI commands were both exercised against
   it, and the keep-alive and position/look replies arrived compressed.
+- New play packets round-trip byte-for-byte in `tests/play.rs`, including
+  health, both held-item directions, named/object/mob/orb spawns, all five
+  movement packets, entity removal, open/close/set/window-items/transaction,
+  block dig, block place, window click, arm animation and movement-only
+  position/look. Item-slot NBT is tested with compound, list, byte-array and
+  int-array payloads; every truncated prefix of a `Window Items` packet must
+  return an error rather than panic.
 - **Live test against the official Mojang 1.8.9 server** (protocol 47, Java 8,
   `online-mode=false`, superflat, view-distance 4) on 2026-12-08. `status`
   returned the server's JSON, and `join` stayed connected for the full
   3-minute run: 81 chunk columns decoded from Map Chunk Bulk, 87 keep-alives
   answered, the initial position/look teleport accepted, and no decode errors
   or disconnects. No decode or keep-alive fixes were needed.
+
+The live run also sends held-item slot 0, an arm animation, and block-dig
+start/finish at the block under the spawn point once the first chunk arrives,
+and logs any entity spawns, movement, health, window and held-item packets the
+server sends.
 
 Still not covered by the live run:
 

@@ -2,9 +2,12 @@
 //!
 //! This crate implements the handshake, status ping, offline-mode login,
 //! keep-alive, Join Game, player position/look, chunk data, bulk chunk data,
-//! block changes, chat and disconnect packets. It decodes chunk section arrays
-//! to `u16` block states in 1.8's `(id << 4) | meta` form. It has no game or
-//! renderer code and does not implement online-mode authentication.
+//! block changes, chat and disconnect packets, plus the play packets for
+//! entity spawn/movement/removal, health, inventory windows and interaction
+//! (digging, block placement and held-item changes). It decodes chunk section
+//! arrays to `u16` block states in 1.8's `(id << 4) | meta` form and preserves
+//! item-slot NBT as raw bytes. It has no game or renderer code and does not
+//! implement online-mode authentication.
 //!
 //! The packet tables and their sources are documented in `PROTOCOL.md`.
 //!

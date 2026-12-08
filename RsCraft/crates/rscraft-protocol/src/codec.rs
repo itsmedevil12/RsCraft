@@ -37,6 +37,8 @@ impl Position {
     }
 }
 
+const MAX_NBT_DEPTH: usize = 512;
+
 /// A cursor over a packet body.
 #[derive(Clone, Debug)]
 pub struct PacketReader<'a> {
@@ -205,6 +207,113 @@ impl<'a> PacketReader<'a> {
         Ok(Position::from_raw(self.read_i64()?))
     }
 
+    /// A 16-byte UUID, in the order 1.8 puts it on the wire.
+    pub fn read_uuid(&mut self) -> Result<[u8; 16], ProtocolError> {
+        let bytes = self.read_bytes(16)?;
+        let mut uuid = [0u8; 16];
+        uuid.copy_from_slice(bytes);
+        Ok(uuid)
+    }
+
+    /// Read one NBT tag and return its raw bytes.
+    ///
+    /// 1.8 item slots carry optional NBT. The crate does not interpret tags;
+    /// this only walks the tag far enough to find where the next slot starts.
+    /// Returns the tag type byte through the last payload byte.
+    pub fn read_nbt(&mut self) -> Result<Vec<u8>, ProtocolError> {
+        let start = self.pos;
+        let tag = self.read_u8()?;
+        if tag == 0 {
+            // TAG_End is a complete empty tag and has no name.
+            return Ok(self.buf[start..self.pos].to_vec());
+        }
+        // The root tag carries its own name, usually an empty one.
+        let name_len = self.read_u16()?;
+        self.read_bytes(name_len as usize)?;
+        self.skip_nbt_payload(tag, 0)?;
+        Ok(self.buf[start..self.pos].to_vec())
+    }
+
+    fn skip_nbt_payload(&mut self, tag: u8, depth: usize) -> Result<(), ProtocolError> {
+        if depth > MAX_NBT_DEPTH {
+            return Err(Malformed(format!(
+                "NBT nesting exceeds {MAX_NBT_DEPTH} levels"
+            )));
+        }
+        match tag {
+            0 => Ok(()), // TAG_End
+            1 => {
+                self.read_u8()?;
+                Ok(())
+            }
+            2 => {
+                self.read_u16()?;
+                Ok(())
+            }
+            3 | 5 => {
+                self.read_i32()?;
+                Ok(())
+            }
+            4 | 6 => {
+                self.read_i64()?;
+                Ok(())
+            }
+            7 => {
+                let len = self.read_i32()?;
+                if len < 0 {
+                    return Err(Malformed(format!("negative NBT byte-array length {len}")));
+                }
+                self.read_bytes(len as usize)?;
+                Ok(())
+            }
+            8 => {
+                let len = self.read_u16()?;
+                self.read_bytes(len as usize)?;
+                Ok(())
+            }
+            9 => {
+                let element = self.read_u8()?;
+                let len = self.read_i32()?;
+                if len < 0 {
+                    return Err(Malformed(format!("negative NBT list length {len}")));
+                }
+                if element == 0 && len > 0 {
+                    return Err(Malformed(
+                        "NBT list has TAG_End elements with a positive length".to_owned(),
+                    ));
+                }
+                for _ in 0..len {
+                    self.skip_nbt_payload(element, depth + 1)?;
+                }
+                Ok(())
+            }
+            10 => {
+                loop {
+                    let child = self.read_u8()?;
+                    if child == 0 {
+                        break;
+                    }
+                    let name_len = self.read_u16()?;
+                    self.read_bytes(name_len as usize)?;
+                    self.skip_nbt_payload(child, depth + 1)?;
+                }
+                Ok(())
+            }
+            11 => {
+                let len = self.read_i32()?;
+                if len < 0 {
+                    return Err(Malformed(format!("negative NBT int-array length {len}")));
+                }
+                let bytes = (len as usize)
+                    .checked_mul(4)
+                    .ok_or_else(|| Malformed("NBT int-array length overflowed usize".to_owned()))?;
+                self.read_bytes(bytes)?;
+                Ok(())
+            }
+            other => Err(Malformed(format!("unknown NBT tag type {other}"))),
+        }
+    }
+
     /// Reject packets with bytes left after all fields were read.
     pub fn finish(&self) -> Result<(), ProtocolError> {
         if self.remaining() == 0 {
@@ -308,6 +417,10 @@ impl PacketWriter {
 
     pub fn write_position(&mut self, value: Position) {
         self.write_i64(value.to_raw());
+    }
+
+    pub fn write_uuid(&mut self, uuid: [u8; 16]) {
+        self.write_bytes(&uuid);
     }
 }
 

@@ -16,7 +16,10 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use rscraft_protocol::{ClientboundPlay, Connection, ProtocolError, login_offline, status_ping};
+use rscraft_protocol::{
+    Animation, BlockDig, ClientboundPlay, Connection, Position, ProtocolError,
+    ServerboundHeldItemChange, dig_status, login_offline, status_ping,
+};
 
 const DEFAULT_HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 25565;
@@ -108,10 +111,17 @@ fn run_join(args: impl Iterator<Item = String>) -> Result<ExitCode, String> {
     let mut has_sky_light = true;
     let mut chunks = 0usize;
     let mut skipped = 0usize;
+    let mut entities = 0usize;
+    let mut entity_moves = 0usize;
+    let mut player_pos: Option<(f64, f64, f64)> = None;
+    let mut sent_actions = false;
 
     loop {
         if Instant::now() >= deadline {
-            println!("done: {chunks} chunk(s), {skipped} unhandled packet(s)");
+            println!(
+                "done: {chunks} chunk(s), {entities} entity spawn(s), \
+                 {entity_moves} movement(s), {skipped} unhandled packet(s)"
+            );
             return Ok(ExitCode::SUCCESS);
         }
 
@@ -123,15 +133,54 @@ fn run_join(args: impl Iterator<Item = String>) -> Result<ExitCode, String> {
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                 ) =>
             {
-                println!("done: no packets for 10s ({chunks} chunk(s), {skipped} skipped)");
+                println!(
+                    "done: no packets for 10s ({chunks} chunk(s), {entities} entity spawn(s), \
+                     {entity_moves} movement(s), {skipped} skipped)"
+                );
                 return Ok(ExitCode::SUCCESS);
             }
             Err(ProtocolError::Io(err)) if err.kind() == io::ErrorKind::UnexpectedEof => {
-                println!("connection closed ({chunks} chunk(s), {skipped} skipped)");
+                println!(
+                    "connection closed ({chunks} chunk(s), {entities} entity spawn(s), \
+                     {entity_moves} movement(s), {skipped} skipped)"
+                );
                 return Ok(ExitCode::SUCCESS);
             }
             Err(err) => return Err(format!("read failed: {err}")),
         };
+
+        if !sent_actions
+            && chunks > 0
+            && let Some((px, py, pz)) = player_pos
+        {
+            let location =
+                Position::new(px.floor() as i32, py.floor() as i32 - 1, pz.floor() as i32);
+            connection
+                .send(&ServerboundHeldItemChange { slot: 0 })
+                .map_err(|err| format!("held-item send failed: {err}"))?;
+            connection
+                .send(&Animation)
+                .map_err(|err| format!("animation send failed: {err}"))?;
+            connection
+                .send(&BlockDig {
+                    status: dig_status::STARTED,
+                    location,
+                    face: 1,
+                })
+                .map_err(|err| format!("dig start failed: {err}"))?;
+            connection
+                .send(&BlockDig {
+                    status: dig_status::FINISHED,
+                    location,
+                    face: 1,
+                })
+                .map_err(|err| format!("dig finish failed: {err}"))?;
+            println!(
+                "sent held item 0, arm animation, dig start/finish at ({}, {}, {})",
+                location.x, location.y, location.z
+            );
+            sent_actions = true;
+        }
 
         match ClientboundPlay::decode(raw) {
             Ok(ClientboundPlay::KeepAlive(packet)) => {
@@ -158,6 +207,7 @@ fn run_join(args: impl Iterator<Item = String>) -> Result<ExitCode, String> {
                 println!("compression threshold {}", set.threshold);
             }
             Ok(ClientboundPlay::PlayerPositionLook(position)) => {
+                player_pos = Some((position.x, position.y, position.z));
                 println!(
                     "position {} {} {} yaw {} pitch {} flags {:#04x}",
                     position.x,
@@ -170,6 +220,138 @@ fn run_join(args: impl Iterator<Item = String>) -> Result<ExitCode, String> {
                 connection
                     .send(&position.reply())
                     .map_err(|err| format!("position reply failed: {err}"))?;
+            }
+            Ok(ClientboundPlay::UpdateHealth(health)) => {
+                println!(
+                    "health {:.1} food {} saturation {:.1}",
+                    health.health, health.food, health.food_saturation
+                );
+            }
+            Ok(ClientboundPlay::HeldItemChange(held)) => {
+                println!("held item slot {}", held.slot);
+            }
+            Ok(ClientboundPlay::NamedEntitySpawn(spawn)) => {
+                entities += 1;
+                if entities <= 8 {
+                    println!(
+                        "player spawn {} uuid {:02x?} at {:.3} {:.3} {:.3} item {} metadata {} B",
+                        spawn.entity_id,
+                        spawn.player_uuid,
+                        f64::from(spawn.x) / 32.0,
+                        f64::from(spawn.y) / 32.0,
+                        f64::from(spawn.z) / 32.0,
+                        spawn.current_item,
+                        spawn.metadata.len()
+                    );
+                }
+            }
+            Ok(ClientboundPlay::SpawnObject(spawn)) => {
+                entities += 1;
+                if entities <= 8 {
+                    println!(
+                        "object spawn {} kind {} at {:.3} {:.3} {:.3}",
+                        spawn.entity_id,
+                        spawn.kind,
+                        f64::from(spawn.x) / 32.0,
+                        f64::from(spawn.y) / 32.0,
+                        f64::from(spawn.z) / 32.0
+                    );
+                }
+            }
+            Ok(ClientboundPlay::SpawnMob(spawn)) => {
+                entities += 1;
+                if entities <= 8 {
+                    println!(
+                        "mob spawn {} kind {} at {:.3} {:.3} {:.3} metadata {} B",
+                        spawn.entity_id,
+                        spawn.kind,
+                        f64::from(spawn.x) / 32.0,
+                        f64::from(spawn.y) / 32.0,
+                        f64::from(spawn.z) / 32.0,
+                        spawn.metadata.len()
+                    );
+                }
+            }
+            Ok(ClientboundPlay::SpawnExperienceOrb(spawn)) => {
+                entities += 1;
+                if entities <= 8 {
+                    println!("orb spawn {} count {}", spawn.entity_id, spawn.count);
+                }
+            }
+            Ok(ClientboundPlay::DestroyEntities(destroy)) => {
+                if entities <= 8 || destroy.entity_ids.len() > 4 {
+                    println!("destroy entities {:?}", destroy.entity_ids);
+                }
+            }
+            Ok(ClientboundPlay::EntityVelocity(velocity)) => {
+                entity_moves += 1;
+                if entity_moves <= 4 {
+                    println!("entity velocity {:?}", velocity);
+                }
+            }
+            Ok(ClientboundPlay::Entity(_)) => {}
+            Ok(ClientboundPlay::EntityRelativeMove(movement)) => {
+                entity_moves += 1;
+                if entity_moves <= 4 {
+                    println!("entity relative move {:?}", movement);
+                }
+            }
+            Ok(ClientboundPlay::EntityLook(look)) => {
+                entity_moves += 1;
+                if entity_moves <= 4 {
+                    println!("entity look {:?}", look);
+                }
+            }
+            Ok(ClientboundPlay::EntityMoveLook(movement)) => {
+                entity_moves += 1;
+                if entity_moves <= 4 {
+                    println!("entity move+look {:?}", movement);
+                }
+            }
+            Ok(ClientboundPlay::EntityTeleport(teleport)) => {
+                entity_moves += 1;
+                if entity_moves <= 4 {
+                    println!("entity teleport {:?}", teleport);
+                }
+            }
+            Ok(ClientboundPlay::EntityHeadLook(look)) => {
+                entity_moves += 1;
+                if entity_moves <= 4 {
+                    println!("entity head look {:?}", look);
+                }
+            }
+            Ok(ClientboundPlay::OpenWindow(window)) => {
+                println!(
+                    "open window {} type {:?} title {:?} slots {} entity {:?}",
+                    window.window_id,
+                    window.inventory_type,
+                    window.window_title,
+                    window.slot_count,
+                    window.entity_id
+                );
+            }
+            Ok(ClientboundPlay::CloseWindow(window)) => {
+                println!("close window {}", window.window_id);
+            }
+            Ok(ClientboundPlay::SetSlot(set)) => {
+                println!(
+                    "set slot window {} slot {} item {} x{}",
+                    set.window_id, set.slot, set.item.item_id, set.item.count
+                );
+            }
+            Ok(ClientboundPlay::WindowItems(items)) => {
+                println!(
+                    "window {} items: {} slot(s), {} non-empty",
+                    items.window_id,
+                    items.items.len(),
+                    items.items.iter().filter(|item| !item.is_empty()).count()
+                );
+            }
+            Ok(ClientboundPlay::ConfirmTransaction(confirm)) => {
+                println!(
+                    "transaction {} action {} accepted {}",
+                    confirm.window_id, confirm.action, confirm.accepted
+                );
             }
             Ok(ClientboundPlay::ChunkData(chunk)) => match chunk.decode_sections(has_sky_light) {
                 Ok(decoded) => {
