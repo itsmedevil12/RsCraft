@@ -1513,6 +1513,191 @@ impl LayerSource for Shore {
     }
 }
 
+/// 1.8's `GenLayerRiverMix`: stamps the river mask onto the biome map.
+///
+/// Oceans win over rivers, an icy river through ice plains becomes the frozen
+/// river, and a river running into mushroom island stays mushroom shore. Note the
+/// `& 0xFF`: the river mask value itself becomes the biome id.
+pub struct RiverMix {
+    layer: Layer,
+    biome: Box<dyn LayerSource>,
+    river: Box<dyn LayerSource>,
+}
+
+impl RiverMix {
+    pub fn new(
+        seed: i64,
+        biome: impl LayerSource + 'static,
+        river: impl LayerSource + 'static,
+    ) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            biome: Box::new(biome),
+            river: Box::new(river),
+        }
+    }
+}
+
+impl LayerSource for RiverMix {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.biome.init_world_seed(seed);
+        self.river.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let biome = self.biome.get_ints(x, z, width, height);
+        let river = self.river.get_ints(x, z, width, height);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for index in 0..out.len() {
+            let land = biome[index];
+            if land == 0 || land == 24 {
+                out[index] = land;
+            } else if river[index] == 7 {
+                if land == 12 {
+                    out[index] = 11;
+                } else if land != 14 && land != 15 {
+                    out[index] = river[index] & 0xFF;
+                } else {
+                    out[index] = 15;
+                }
+            } else {
+                out[index] = land;
+            }
+        }
+        out
+    }
+}
+
+/// 1.8's `GenLayerVoronoiZoom`: the final per-block pass, giving each block the
+/// biome of the nearest of four jittered cell corners.
+///
+/// The jitter is drawn from `nextInt(1024) / 1024.0` rather than a double, so the
+/// offsets are exact multiples of 1/1024. Both terms of each distance are squared;
+/// the decompiled source wraps the first multiplication onto the previous line,
+/// which reads like a linear term if you only look at the second line.
+pub struct VoronoiZoom {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl VoronoiZoom {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+
+    fn jitter(&mut self) -> f64 {
+        (f64::from(self.layer.next_int(1024)) / 1024.0 - 0.5) * 3.6
+    }
+}
+
+impl LayerSource for VoronoiZoom {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let x = x - 2;
+        let z = z - 2;
+        let cell_x = x >> 2;
+        let cell_z = z >> 2;
+        let parent_width = (width >> 2) + 2;
+        let parent_height = (height >> 2) + 2;
+        let parent = self
+            .parent
+            .get_ints(cell_x, cell_z, parent_width, parent_height);
+        let big_width = (parent_width - 1) << 2;
+        let big_height = (parent_height - 1) << 2;
+        let mut big = vec![0i32; (big_width * big_height) as usize];
+
+        for row in 0..parent_height - 1 {
+            let mut top_left = parent[(row * parent_width) as usize];
+            let mut bottom_left = parent[((row + 1) * parent_width) as usize];
+            for column in 0..parent_width - 1 {
+                self.layer
+                    .init_chunk_seed(i64::from((column + cell_x) << 2), i64::from((row + cell_z) << 2));
+                let top_x = self.jitter();
+                let top_y = self.jitter();
+                self.layer.init_chunk_seed(
+                    i64::from((column + cell_x + 1) << 2),
+                    i64::from((row + cell_z) << 2),
+                );
+                let top_right_x = self.jitter() + 4.0;
+                let top_right_y = self.jitter();
+                self.layer.init_chunk_seed(
+                    i64::from((column + cell_x) << 2),
+                    i64::from((row + cell_z + 1) << 2),
+                );
+                let bottom_x = self.jitter();
+                let bottom_y = self.jitter() + 4.0;
+                self.layer.init_chunk_seed(
+                    i64::from((column + cell_x + 1) << 2),
+                    i64::from((row + cell_z + 1) << 2),
+                );
+                let bottom_right_x = self.jitter() + 4.0;
+                let bottom_right_y = self.jitter() + 4.0;
+
+                let top_right = parent[(column + 1 + row * parent_width) as usize] & 0xFF;
+                let bottom_right =
+                    parent[(column + 1 + (row + 1) * parent_width) as usize] & 0xFF;
+
+                for offset_y in 0..4 {
+                    let mut index = ((row << 2) + offset_y) * big_width + (column << 2);
+                    for offset_x in 0..4 {
+                        let dx = f64::from(offset_x);
+                        let dy = f64::from(offset_y);
+                        let to_top = (dy - top_y) * (dy - top_y)
+                            + (dx - top_x) * (dx - top_x);
+                        let to_top_right = (dy - top_right_y) * (dy - top_right_y)
+                            + (dx - top_right_x) * (dx - top_right_x);
+                        let to_bottom = (dy - bottom_y) * (dy - bottom_y)
+                            + (dx - bottom_x) * (dx - bottom_x);
+                        let to_bottom_right = (dy - bottom_right_y) * (dy - bottom_right_y)
+                            + (dx - bottom_right_x) * (dx - bottom_right_x);
+
+                        big[index as usize] = if to_top < to_top_right
+                            && to_top < to_bottom
+                            && to_top < to_bottom_right
+                        {
+                            top_left
+                        } else if to_top_right < to_top
+                            && to_top_right < to_bottom
+                            && to_top_right < to_bottom_right
+                        {
+                            top_right
+                        } else if to_bottom < to_top
+                            && to_bottom < to_top_right
+                            && to_bottom < to_bottom_right
+                        {
+                            bottom_left
+                        } else {
+                            bottom_right
+                        };
+                        index += 1;
+                    }
+                }
+                top_left = top_right;
+                bottom_left = bottom_right;
+            }
+        }
+
+        // Crop the 2-cell border back off.
+        let mut out = vec![0i32; (width * height) as usize];
+        for row in 0..height {
+            let source = (row + (z & 3)) * big_width + (x & 3);
+            let start = (row * width) as usize;
+            out[start..start + width as usize]
+                .copy_from_slice(&big[source as usize..(source + width) as usize]);
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

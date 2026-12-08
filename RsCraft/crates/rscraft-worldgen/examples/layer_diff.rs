@@ -10,7 +10,7 @@
 use rscraft_worldgen::layer::{
     AddIsland, AddMushroomIsland, AddSnow, DeepOcean, Edge, EdgeMode, Island, LayerSource,
     BiomeEdge, BiomeLayer, Hills, RareBiome, RemoveTooMuchOcean, RiverInit, Shore, Smooth,
-    Zoom,
+    River, RiverMix, VoronoiZoom, Zoom,
 };
 
 /// Builds the stack up to `stage`, mirroring `GenLayer.func_180781_a`.
@@ -125,6 +125,17 @@ fn build(stage: u8) -> Box<dyn LayerSource> {
     if stage >= 30 {
         layer = Box::new(Smooth::new(1000, layer));
     }
+    if stage >= 31 {
+        let mut river: Box<dyn LayerSource> = Box::new(RiverInit::new(100, build_land(18)));
+        river = Box::new(Zoom::new(1000, river));
+        river = Box::new(Zoom::new(1001, river));
+        river = Box::new(River::new(1, river));
+        river = Box::new(Smooth::new(1000, river));
+        layer = Box::new(RiverMix::new(100, layer, river));
+    }
+    if stage >= 32 {
+        layer = Box::new(VoronoiZoom::new(10, layer));
+    }
     layer
 }
 
@@ -151,7 +162,7 @@ fn main() {
     };
 
     let mut cases: Vec<(String, Vec<i32>, Vec<i32>)> = Vec::new();
-    for stage in 2u8..=30 {
+    for stage in 2u8..=32 {
         cases.push((
             format!("S{stage}"),
             expected(&text, &format!("S{stage}")),
@@ -159,14 +170,23 @@ fn main() {
         ));
     }
     cases.push((
-        "S30_NEG".to_string(),
-        expected(&text, "S30_NEG"),
-        run(30, -20, -12),
+        "S31_P".to_string(),
+        expected(&text, "S31_P"),
+        {
+            let mut layer = build(31);
+            layer.init_world_seed(12345);
+            layer.get_ints(-1, -1, 6, 6)
+        },
     ));
     cases.push((
-        "S30_ODD".to_string(),
-        expected(&text, "S30_ODD"),
-        run(30, 3, 5),
+        "S32_NEG".to_string(),
+        expected(&text, "S32_NEG"),
+        run(32, -20, -12),
+    ));
+    cases.push((
+        "S32_ODD".to_string(),
+        expected(&text, "S32_ODD"),
+        run(32, 3, 5),
     ));
 
     let mut total = 0usize;
@@ -191,14 +211,17 @@ fn main() {
         } else {
             failed = true;
             println!("{name:<7} FAIL  {count} of {} cells differ", want.len());
-            if let Some((index, (a, b))) = want
+            // Listing the positions makes a systematic offset obvious: a bad
+            // corner pick or a shifted crop lands in a fixed residue class.
+            let shown: Vec<String> = want
                 .iter()
                 .zip(got)
                 .enumerate()
-                .find(|(_, (a, b))| a != b)
-            {
-                println!("        first at {index}: 1.8.9 {a}, this crate {b}");
-            }
+                .filter(|(_, (a, b))| a != b)
+                .take(12)
+                .map(|(index, (a, b))| format!("{}:{}->{}", index / 16, index % 16, format!("{a}/{b}")))
+                .collect();
+            println!("        row:col a/b  {}", shown.join(" "));
         }
     }
 
