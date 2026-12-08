@@ -4,6 +4,7 @@ members = [
     "crates/rscraft-world",
     "crates/rscraft-physics",
     "crates/rscraft-render",
+    "crates/rscraft-worldgen",
     "crates/rscraft-assets",
     "crates/rscraft-items",
 ]
