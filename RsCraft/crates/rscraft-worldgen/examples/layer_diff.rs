@@ -9,7 +9,7 @@
 
 use rscraft_worldgen::layer::{
     AddIsland, AddMushroomIsland, AddSnow, DeepOcean, Edge, EdgeMode, Island, LayerSource,
-    BiomeLayer, RemoveTooMuchOcean, RiverInit, Zoom,
+    BiomeEdge, BiomeLayer, RemoveTooMuchOcean, RiverInit, Zoom,
 };
 
 /// Builds the stack up to `stage`, mirroring `GenLayer.func_180781_a`.
@@ -80,6 +80,9 @@ fn build(stage: u8) -> Box<dyn LayerSource> {
         layer = Box::new(Zoom::new(1000, layer));
         layer = Box::new(Zoom::new(1001, layer));
     }
+    if stage >= 23 {
+        layer = Box::new(BiomeEdge::new(1000, layer));
+    }
     layer
 }
 
@@ -106,7 +109,7 @@ fn main() {
     };
 
     let mut cases: Vec<(String, Vec<i32>, Vec<i32>)> = Vec::new();
-    for stage in 2u8..=22 {
+    for stage in 2u8..=23 {
         cases.push((
             format!("S{stage}"),
             expected(&text, &format!("S{stage}")),
@@ -114,14 +117,14 @@ fn main() {
         ));
     }
     cases.push((
-        "S22_NEG".to_string(),
-        expected(&text, "S22_NEG"),
-        run(22, -20, -12),
+        "S23_NEG".to_string(),
+        expected(&text, "S23_NEG"),
+        run(23, -20, -12),
     ));
     cases.push((
-        "S22_ODD".to_string(),
-        expected(&text, "S22_ODD"),
-        run(22, 3, 5),
+        "S23_ODD".to_string(),
+        expected(&text, "S23_ODD"),
+        run(23, 3, 5),
     ));
 
     let mut total = 0usize;

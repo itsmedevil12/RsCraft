@@ -966,6 +966,239 @@ impl LayerSource for BiomeLayer {
     }
 }
 
+/// Biome id to (family group, temperature category), taken from the real jar.
+///
+/// The family is what `BiomeGenBase.func_150569_a` compares: two biomes are the
+/// same family when they are instances of the same concrete class. The
+/// temperature category is `func_150561_m`: 0 ocean, 1 warm, 2 medium, 3 cold.
+/// `GenLayerBiomeEdge` needs both.
+static BIOME_INFO: [(i32, u8, u8); 61] = [
+    (0, 0, 0),
+    (1, 1, 2),
+    (2, 2, 1),
+    (3, 3, 2),
+    (4, 4, 2),
+    (5, 5, 2),
+    (6, 6, 2),
+    (7, 7, 2),
+    (8, 8, 1),
+    (9, 9, 2),
+    (10, 0, 0),
+    (11, 7, 3),
+    (12, 10, 3),
+    (13, 10, 3),
+    (14, 11, 2),
+    (15, 11, 2),
+    (16, 12, 2),
+    (17, 2, 1),
+    (18, 4, 2),
+    (19, 5, 2),
+    (20, 3, 2),
+    (21, 13, 2),
+    (22, 13, 2),
+    (23, 13, 2),
+    (24, 0, 0),
+    (25, 14, 2),
+    (26, 12, 3),
+    (27, 4, 2),
+    (28, 4, 2),
+    (29, 4, 2),
+    (30, 5, 3),
+    (31, 5, 3),
+    (32, 5, 2),
+    (33, 5, 2),
+    (34, 3, 2),
+    (35, 15, 1),
+    (36, 15, 1),
+    (37, 16, 1),
+    (38, 16, 1),
+    (39, 16, 1),
+    (129, 1, 2),
+    (130, 2, 1),
+    (131, 3, 2),
+    (132, 4, 2),
+    (133, 5, 2),
+    (134, 6, 2),
+    (140, 10, 3),
+    (149, 13, 2),
+    (151, 13, 2),
+    (155, 4, 2),
+    (156, 4, 2),
+    (157, 4, 2),
+    (158, 5, 3),
+    (160, 5, 2),
+    (161, 5, 2),
+    (162, 3, 2),
+    (163, 15, 1),
+    (164, 15, 1),
+    (165, 16, 1),
+    (166, 16, 1),
+    (167, 16, 1),
+];
+
+fn family_of(id: i32) -> Option<u8> {
+    BIOME_INFO
+        .iter()
+        .find(|(biome, _, _)| *biome == id)
+        .map(|(_, family, _)| *family)
+}
+
+fn temperature_of(id: i32) -> Option<u8> {
+    BIOME_INFO
+        .iter()
+        .find(|(biome, _, _)| *biome == id)
+        .map(|(_, _, temperature)| *temperature)
+}
+
+/// `GenLayer.func_151616_a`: whether two ids count as the same biome for edges.
+///
+/// Note the quirk: if the first id is 38 or 39 (the mesa plateau pair) it returns
+/// true whatever the second is. That is what the bytecode does, not a reading
+/// error, and it changes where mesa edges get smoothed.
+fn biome_equal(a: i32, b: i32) -> bool {
+    if a == b {
+        return true;
+    }
+    if a == 38 || a == 39 {
+        return true;
+    }
+    match (family_of(a), family_of(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// `GenLayerBiomeEdge.func_151634_b`: same family, or same temperature, or
+/// either side is temperate.
+fn temperature_compatible(a: i32, b: i32) -> bool {
+    if biome_equal(a, b) {
+        return true;
+    }
+    match (temperature_of(a), temperature_of(b)) {
+        (Some(x), Some(y)) => x == y || x == 2 || y == 2,
+        _ => false,
+    }
+}
+
+/// 1.8's `GenLayerBiomeEdge`: smooths the seams between the six main biome
+/// families by replacing the odd cell out.
+///
+/// Four guards run first, each of which writes its own result and short-circuits
+/// the rest: desert-to-extreme-hills-edge, the two mesa plateau variants, and mega
+/// taiga back to taiga. Only if none of them fires does the desert/swampland
+/// correction run.
+pub struct BiomeEdge {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl BiomeEdge {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+}
+
+impl BiomeEdge {
+    /// `func_151636_a`: same family as `from`, and every neighbour is
+    /// temperature-compatible with `to`.
+    fn guard_a(
+        &mut self,
+        out: &mut [i32],
+        centre: i32,
+        neighbours: [i32; 4],
+        from: i32,
+        to: i32,
+        index: usize,
+    ) -> bool {
+        if !biome_equal(centre, from) {
+            return false;
+        }
+        let compatible = neighbours
+            .iter()
+            .all(|n| temperature_compatible(*n, to));
+        out[index] = if compatible { to } else { centre };
+        true
+    }
+
+    /// `func_151635_b`: exactly `from`, and every neighbour is the same family as
+    /// `to`.
+    fn guard_b(
+        &mut self,
+        out: &mut [i32],
+        centre: i32,
+        neighbours: [i32; 4],
+        from: i32,
+        to: i32,
+        index: usize,
+    ) -> bool {
+        if centre != from {
+            return false;
+        }
+        let all = neighbours.iter().all(|n| biome_equal(*n, to));
+        out[index] = if all { to } else { centre };
+        true
+    }
+}
+
+impl LayerSource for BiomeEdge {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                let centre = parent[(column + 1 + (row + 1) * parent_width) as usize];
+                let neighbours = [
+                    parent[(column + 1 + row * parent_width) as usize],
+                    parent[(column + 2 + (row + 1) * parent_width) as usize],
+                    parent[(column + (row + 1) * parent_width) as usize],
+                    parent[(column + 1 + (row + 2) * parent_width) as usize],
+                ];
+                let index = (column + row * width) as usize;
+                out[index] = centre;
+
+                let handled = self.guard_a(&mut out, centre, neighbours, 3, 20, index)
+                    || self.guard_b(&mut out, centre, neighbours, 38, 37, index)
+                    || self.guard_b(&mut out, centre, neighbours, 39, 37, index)
+                    || self.guard_b(&mut out, centre, neighbours, 32, 5, index);
+                if handled {
+                    continue;
+                }
+
+                if centre == 2 {
+                    // Desert next to ice plains becomes extreme hills plus.
+                    let frozen = neighbours.iter().any(|n| *n == 12);
+                    out[index] = if frozen { 34 } else { 2 };
+                } else if centre == 6 {
+                    // Swampland next to dry or frozen ground becomes plains.
+                    if neighbours
+                        .iter()
+                        .any(|n| *n == 2 || *n == 30 || *n == 12)
+                    {
+                        out[index] = 1;
+                    } else if neighbours.iter().any(|n| *n == 21) {
+                        out[index] = 23;
+                    } else {
+                        out[index] = 6;
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
