@@ -1683,6 +1683,13 @@ name = "rscraft-items"
 version = "0.1.0"
 
 [[package]]
+name = "rscraft-light"
+version = "0.1.0"
+dependencies = [
+ "rscraft-world",
+]
+
+[[package]]
 name = "rscraft-physics"
 version = "0.1.0"
 
@@ -1702,6 +1709,7 @@ dependencies = [
  "glam",
  "log",
  "pollster",
+ "rscraft-assets",
  "rscraft-physics",
  "rscraft-world",
  "wgpu",
