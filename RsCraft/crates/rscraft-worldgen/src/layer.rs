@@ -1199,6 +1199,200 @@ impl LayerSource for BiomeEdge {
     }
 }
 
+/// Whether `BiomeGenBase.func_150568_d` knows this id, which decides whether the
+/// `+ 128` mutant lookup in `Hills` succeeds.
+fn biome_exists(id: i32) -> bool {
+    BIOME_INFO.iter().any(|(biome, _, _)| *biome == id)
+}
+
+/// 1.8's `GenLayerHills`: adds hills and mutant variants, using the river field to
+/// decide where plateaus and variants belong.
+///
+/// The structure is three nested levels, and the nesting is the point: the
+/// `nextInt(3)` in the middle level is only drawn when the first two tests both
+/// fail, so a shared RNG stream would desync immediately.
+pub struct Hills {
+    layer: Layer,
+    biome: Box<dyn LayerSource>,
+    river: Box<dyn LayerSource>,
+}
+
+impl Hills {
+    pub fn new(
+        seed: i64,
+        biome: impl LayerSource + 'static,
+        river: impl LayerSource + 'static,
+    ) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            biome: Box::new(biome),
+            river: Box::new(river),
+        }
+    }
+
+    /// The single-biome-to-hills substitution table, `-1` for "no rule".
+    fn substitute(&mut self, biome: i32) -> i32 {
+        match biome {
+            2 => 17,
+            4 => 18,
+            27 => 28,
+            29 => 1,
+            5 => 19,
+            32 => 33,
+            30 => 31,
+            1 => {
+                if self.layer.next_int(3) == 0 {
+                    18
+                } else {
+                    4
+                }
+            }
+            12 => 13,
+            21 => 22,
+            0 => 24,
+            3 => 34,
+            35 => 36,
+            _ if biome_equal(biome, 38) => 37,
+            24 => {
+                if self.layer.next_int(3) == 0 {
+                    if self.layer.next_int(2) == 0 {
+                        1
+                    } else {
+                        4
+                    }
+                } else {
+                    24
+                }
+            }
+            other => other,
+        }
+    }
+}
+
+impl LayerSource for Hills {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.biome.init_world_seed(seed);
+        self.river.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let land = self.biome.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let river = self.river.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                let centre = (column + 1 + (row + 1) * parent_width) as usize;
+                let biome = land[centre];
+                let wet = river[centre];
+
+                // Java's % keeps the sign, and so does Rust's, which matters here.
+                let plateau = (wet - 2) % 29 == 0;
+                if biome > 255 {
+                    // The real code logs "old!" here and carries on regardless.
+                }
+
+                let index = (column + row * width) as usize;
+                if biome != 0 && wet >= 2 && (wet - 2) % 29 == 1 && biome < 128 {
+                    out[index] = if biome_exists(biome + 128) {
+                        biome + 128
+                    } else {
+                        biome
+                    };
+                } else if self.layer.next_int(3) != 0 && !plateau {
+                    out[index] = biome;
+                } else {
+                    let mut mutated = self.substitute(biome);
+                    if plateau && mutated != biome {
+                        mutated = if biome_exists(mutated + 128) {
+                            mutated + 128
+                        } else {
+                            biome
+                        };
+                    }
+                    if mutated == biome {
+                        out[index] = biome;
+                    } else {
+                        // Only keep the variant if at least three of the four
+                        // neighbours are the plain biome; otherwise the seam would
+                        // look wrong.
+                        let neighbours = [
+                            land[(column + 1 + row * parent_width) as usize],
+                            land[(column + 2 + (row + 1) * parent_width) as usize],
+                            land[(column + (row + 1) * parent_width) as usize],
+                            land[(column + 1 + (row + 2) * parent_width) as usize],
+                        ];
+                        let same = neighbours
+                            .iter()
+                            .filter(|n| biome_equal(**n, biome))
+                            .count();
+                        out[index] = if same >= 3 { mutated } else { biome };
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// 1.8's `GenLayerRiver`: turns the river init field into a mask, `-1` for land and
+/// the river biome id where a river runs.
+///
+/// It draws no randomness at all: the whole layer is a comparison of the centre
+/// cell against its four neighbours.
+pub struct River {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl River {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+
+    /// `func_151630_c`: fold everything above 2 down onto 2 or 3.
+    const fn fold(value: i32) -> i32 {
+        if value >= 2 { 2 + (value & 1) } else { value }
+    }
+}
+
+impl LayerSource for River {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                let centre = Self::fold(parent[(column + 1 + (row + 1) * parent_width) as usize]);
+                let neighbours = [
+                    parent[(column + (row + 1) * parent_width) as usize],
+                    parent[(column + 2 + (row + 1) * parent_width) as usize],
+                    parent[(column + 1 + row * parent_width) as usize],
+                    parent[(column + 1 + (row + 2) * parent_width) as usize],
+                ];
+                let flat = neighbours
+                    .iter()
+                    .all(|n| Self::fold(*n) == centre);
+                out[(column + row * width) as usize] = if flat { -1 } else { 7 };
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

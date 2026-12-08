@@ -9,65 +9,80 @@
 
 use rscraft_worldgen::layer::{
     AddIsland, AddMushroomIsland, AddSnow, DeepOcean, Edge, EdgeMode, Island, LayerSource,
-    BiomeEdge, BiomeLayer, RemoveTooMuchOcean, RiverInit, Zoom,
+    BiomeEdge, BiomeLayer, Hills, RemoveTooMuchOcean, RiverInit, Zoom,
 };
 
 /// Builds the stack up to `stage`, mirroring `GenLayer.func_180781_a`.
-fn build(stage: u8) -> Box<dyn LayerSource> {
+/// Builds the land chain up to stage 18 (`DeepOcean`).
+///
+/// Called twice when the river branch is needed: `Box<dyn LayerSource>` is not
+/// cloneable, and rebuilding is equivalent because every layer is deterministic
+/// given the world seed.
+/// Builds the land chain up to `upto` (1..=18), the `DeepOcean` output being 18.
+///
+/// Called twice when the river branch is needed: `Box<dyn LayerSource>` is not
+/// cloneable, and rebuilding is equivalent because every layer is deterministic
+/// given the world seed.
+fn build_land(upto: u8) -> Box<dyn LayerSource> {
     let mut layer: Box<dyn LayerSource> = Box::new(Island::new(1));
-    if stage >= 2 {
+    if upto >= 2 {
         layer = Box::new(Zoom::fuzzy(2000, layer));
     }
-    if stage >= 3 {
+    if upto >= 3 {
         layer = Box::new(AddIsland::new(1, layer));
     }
-    if stage >= 4 {
+    if upto >= 4 {
         layer = Box::new(Zoom::new(2001, layer));
     }
-    if stage >= 5 {
+    if upto >= 5 {
         layer = Box::new(AddIsland::new(2, layer));
     }
-    if stage >= 6 {
+    if upto >= 6 {
         layer = Box::new(AddIsland::new(50, layer));
     }
-    if stage >= 7 {
+    if upto >= 7 {
         layer = Box::new(AddIsland::new(70, layer));
     }
-    if stage >= 8 {
+    if upto >= 8 {
         layer = Box::new(RemoveTooMuchOcean::new(2, layer));
     }
-    if stage >= 9 {
+    if upto >= 9 {
         layer = Box::new(AddSnow::new(2, layer));
     }
-    if stage >= 10 {
+    if upto >= 10 {
         layer = Box::new(AddIsland::new(3, layer));
     }
-    if stage >= 11 {
+    if upto >= 11 {
         layer = Box::new(Edge::new(2, layer, EdgeMode::CoolWarm));
     }
-    if stage >= 12 {
+    if upto >= 12 {
         layer = Box::new(Edge::new(2, layer, EdgeMode::HeatIce));
     }
-    if stage >= 13 {
+    if upto >= 13 {
         layer = Box::new(Edge::new(3, layer, EdgeMode::Special));
     }
-    if stage >= 14 {
+    if upto >= 14 {
         layer = Box::new(Zoom::new(2002, layer));
     }
-    if stage >= 15 {
+    if upto >= 15 {
         layer = Box::new(Zoom::new(2003, layer));
     }
-    if stage >= 16 {
+    if upto >= 16 {
         layer = Box::new(AddIsland::new(4, layer));
     }
-    if stage >= 17 {
+    if upto >= 17 {
         layer = Box::new(AddMushroomIsland::new(5, layer));
     }
-    if stage >= 18 {
+    if upto >= 18 {
         layer = Box::new(DeepOcean::new(4, layer));
     }
-    // `GenLayerZoom.func_75915_a(1000, parent, 0)` applies zero zooms, so the
-    // stage is the identity: layer 18's output feeds RiverInit directly.
+    layer
+}
+
+fn build(stage: u8) -> Box<dyn LayerSource> {
+    let mut layer = build_land(stage.min(18));
+    // `GenLayerZoom.func_75915_a(1000, parent, 0)` applies zero zooms, so stage 19
+    // is the identity: layer 18's output feeds RiverInit directly.
 
     if stage >= 20 {
         layer = Box::new(RiverInit::new(100, layer));
@@ -82,6 +97,12 @@ fn build(stage: u8) -> Box<dyn LayerSource> {
     }
     if stage >= 23 {
         layer = Box::new(BiomeEdge::new(1000, layer));
+    }
+    if stage >= 24 {
+        let mut river: Box<dyn LayerSource> = Box::new(RiverInit::new(100, build_land(18)));
+        river = Box::new(Zoom::new(1000, river));
+        river = Box::new(Zoom::new(1001, river));
+        layer = Box::new(Hills::new(1000, layer, river));
     }
     layer
 }
@@ -109,7 +130,7 @@ fn main() {
     };
 
     let mut cases: Vec<(String, Vec<i32>, Vec<i32>)> = Vec::new();
-    for stage in 2u8..=23 {
+    for stage in 2u8..=24 {
         cases.push((
             format!("S{stage}"),
             expected(&text, &format!("S{stage}")),
@@ -117,14 +138,14 @@ fn main() {
         ));
     }
     cases.push((
-        "S23_NEG".to_string(),
-        expected(&text, "S23_NEG"),
-        run(23, -20, -12),
+        "S24_NEG".to_string(),
+        expected(&text, "S24_NEG"),
+        run(24, -20, -12),
     ));
     cases.push((
-        "S23_ODD".to_string(),
-        expected(&text, "S23_ODD"),
-        run(23, 3, 5),
+        "S24_ODD".to_string(),
+        expected(&text, "S24_ODD"),
+        run(24, 3, 5),
     ));
 
     let mut total = 0usize;
