@@ -2,3 +2,6 @@
 # Behaviour reference only: nothing here is source for this crate, and nothing
 # here is ever committed.
 .local/
+
+# Cargo output, when the crate is built from its own directory.
+target/

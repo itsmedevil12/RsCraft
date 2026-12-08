@@ -140,11 +140,12 @@ wrong from entry 2 onward and silently produced wrong noise.
 
 ## 4. Not verified — the open gap
 
-### 4.1 Stages 2–5 — not started
+### 4.1 Stages 2–5 — status
 
-Nothing attempted yet for the `5×33×5` density grid, the `GenLayer` biome stack,
-caves and ravines, or populate. The reference world for all of them is generated
-and waiting.
+The `GenLayer` stack is in progress: its base, `GenLayerIsland` and
+`GenLayerZoom` are done and verified (§9); seventeen passes remain. The `5×33×5`
+density grid, caves and ravines, and populate are untouched. The reference world
+is generated and waiting.
 
 ### 4.2 What the noise fix needed downstream
 
@@ -294,3 +295,134 @@ before the next one starts.
 
 # Session
 - npx -y free-pi-cli@latest --session 01a25445-c149-7675-b12d-4f2faa45da73
+---
+
+## 9. GenLayer — what is done, how to probe each one, what remains
+
+### 9.1 The recipe that works
+
+Every layer is verified the same way, one class at a time, and it takes three
+small pieces:
+
+1. **A Java probe** in `.local/mc189/probe/` that constructs the layer with *its
+   own* seed, seeds it with the world seed, and prints the grid:
+
+   ```java
+   GenLayerIsland island = new GenLayerIsland(1L);   // the layer's own seed
+   island.func_75905_a(12345L);                      // the world seed
+   int[] a = island.func_75904_a(0, 0, 16, 16);      // x, z, width, height
+   // print one int per cell, space separated, after the case name
+   ```
+
+   `func_75905_a` (initWorldSeed) and `func_75904_a` (getInts) are both **public**,
+   which is what makes this possible without reflection (see §6).
+
+2. **A Rust case** in `examples/layer_diff.rs` building the same layer and calling
+   the same window.
+
+3. **`cargo run -p rscraft-worldgen --example layer_diff -- .local/mc189/probe/layers.txt`**
+   — prints per-case ok/fail and exits non-zero on any difference.
+
+Cases worth adding for every new layer, because they catch the usual bugs:
+
+* `(0,0,16,16)` — the common path;
+* **negative coordinates**, `(-8,-8,16,16)` — divides and shifts round the wrong
+  way for negatives;
+* **odd offset**, `(3,5,16,16)` — proves the parent-border logic and the
+  `(x&1, z&1)` window copy in `Zoom`;
+* a **second world seed**, so a helper that ignores the world-seed mixes cannot
+  pass by accident.
+
+### 9.2 Verified so far
+
+| Layer | Seed | Method | Result |
+|---|---|---|---|
+| `GenLayer` base | — | RNG, `choose`, majority | 0 / 1024 across all four cases |
+| `GenLayerIsland` | 1 | nextInt(10) == 0, origin forced to land | 0 / 512 |
+| `GenLayerZoom` | 2001 | parent border, 2×2 fill, window copy | 0 / 512 |
+
+### 9.3 The remaining stack, in order, with seeds
+
+From `GenLayer.func_180781_a`, in the order it is built. `parent` means the
+previous line.
+
+| # | Layer | Seed | Extra |
+|---|---|---|---|
+| 1 | `GenLayerIsland` | 1 | **done** |
+| 2 | `GenLayerFuzzyZoom` | 2000 | differs from Zoom only in the tie-break |
+| 3 | `GenLayerAddIsland` | 1 | |
+| 4 | `GenLayerZoom` | 2001 | **done** |
+| 5 | `GenLayerAddIsland` | 2 | |
+| 6 | `GenLayerAddIsland` | 50 | |
+| 7 | `GenLayerAddIsland` | 70 | |
+| 8 | `GenLayerRemoveTooMuchOcean` | 2 | |
+| 9 | `GenLayerAddSnow` | 2 | |
+| 10 | `GenLayerAddIsland` | 3 | |
+| 11 | `GenLayerEdge` | 2 | mode `COOL_WARM` |
+| 12 | `GenLayerEdge` | 2 | mode `HEAT_ICE` |
+| 13 | `GenLayerEdge` | 3 | mode `SPECIAL` |
+| 14 | `GenLayerZoom` | 2002 | |
+| 15 | `GenLayerZoom` | 2003 | |
+| 16 | `GenLayerAddIsland` | 4 | |
+| 17 | `GenLayerAddMushroomIsland` | 5 | |
+| 18 | `GenLayerDeepOcean` | 4 | |
+| 19 | `GenLayerZoom` | 1000 | via `func_75915_a(seed, parent, 0)` |
+
+Then the tree forks; both branches read layer 19:
+
+| # | Layer | Seed | Extra |
+|---|---|---|---|
+| 20 | `GenLayerRiverInit` | 100 | river branch |
+| 21 | `GenLayerBiome` | 200 | biome branch; needs the 1.8 id list |
+| 22 | `GenLayerZoom` ×2 | 1000 | via `func_75915_a(seed, biome, 2)` |
+| 23 | `GenLayerBiomeEdge` | 1000 | |
+| 24 | `GenLayerZoom` ×2 | 1000 | via `func_75915_a(seed, riverInit, 2)` |
+| 25 | `GenLayerHills` | 1000 | takes 23 and 24 |
+| 26 | `GenLayerZoom` ×(4) | 1000 | river branch; count is settings `field_177788_H`, default 4 |
+| 27 | `GenLayerRiver` | 1 | |
+| 28 | `GenLayerSmooth` | 1000 | |
+| 29 | `GenLayerRareBiome` | 1001 | wraps 25 |
+
+Then the zoom/smooth cascade:
+
+| # | Layer | Seed | Extra |
+|---|---|---|---|
+| 30 | `GenLayerZoom` ×4 | 1000, 1001, 1002, 1003 | loop count is settings `field_177788_H` (default 4) |
+| 31 | `GenLayerAddIsland` | 3 | inserted after the **first** zoom |
+| 32 | `GenLayerShore` | 1000 | inserted after the **second** zoom |
+| 33 | `GenLayerSmooth` | 1000 | |
+| 34 | `GenLayerRiverMix` | 100 | takes 33 and 28 |
+| 35 | `GenLayerVoronoiZoom` | 10 | per-block output |
+
+Finally `func_75905_a(worldSeed)` is called on **`RiverMix` and `VoronoiZoom`**
+only, and the method returns `{RiverMix, VoronoiZoom, RiverMix}`.
+
+**The two outputs the user of this crate needs:**
+
+* **1:4 grid for terrain** — element 0 (`RiverMix`) read at the density field's
+  resolution: 10×10 cells covering `x*4 - 2 … x*4 + 8`.
+* **per-block ids** — element 1 (`VoronoiZoom`) at 16×16 per chunk, which is what
+  the 625-chunk comparison will check.
+
+### 9.4 Gotchas specific to the layer stack
+
+* **`IntCache` hands back shared buffers.** Every `func_75904_a` returns an array
+  the next call may reuse. A probe must print or copy immediately, and the Rust
+  side must return owned `Vec`s (it does).
+* **`GenLayerZoom.func_75915_a(seed, parent, n)`** chains `n` zooms each seeded
+  `seed`; it is not one zoom of size `n`. For the river branch the count is the
+  settings value, default 4, and for the biome branch it is a literal 2.
+* **FuzzyZoom is Zoom with a different tie-break**, not a different algorithm:
+  it picks at random where Zoom takes the majority. Implement it as a flag (done).
+* **`func_151617_b` is order-sensitive.** Eleven comparisons then a random pick;
+  see §3 of `VERIFICATION.md`. Do not "simplify" it.
+* **`GenLayerEdge` has three modes** that share a class; check the mode before
+  reading the neighbour rules.
+* **`GenLayerShore` and `GenLayerEdge` need neighbour id tables**, which are in
+  the decompiled source in `.local/mc189/src/.../layer/`.
+* **`GenLayerBiome` needs the 1.8 biome ids and the mutated-variant table**; the
+  ids in `biome.rs` are already the right ones (0–39, 129–167) and match
+  `VERIFICATION.md`'s appendix.
+* **Reaching the class with the guard in place**: only public members. Reflection
+  (`getDeclaredField`, `setAccessible`) is refused, so any state that is not
+  reachable through `func_75904_a` cannot be inspected.
