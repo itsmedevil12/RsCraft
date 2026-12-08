@@ -14,7 +14,8 @@ The format details follow the public Anvil specification (the same layout a
 | NBT | inside every file | Big-endian, all tag types (End, Byte…IntArray), order-preserving compounds. |
 | Region | `region/r.<x>.<z>.mca` | 32×32 chunks; 4096-byte location table + 4096-byte timestamps + padded sectors. |
 | Chunk section | `Sections[]` | `Blocks` (4096), `Data` (2048), optional `Add` (2048) for 12-bit ids, `BlockLight`/`SkyLight` (2048). |
-| Chunk | `Level` compound | `xPos`/`zPos`, `LastUpdate`, `InhabitedTime`, `TerrainPopulated`, 16×16 `Biomes`, 256-entry `HeightMap`. |
+| Chunk | `Level` compound | `xPos`/`zPos`, `LastUpdate`, `InhabitedTime`, `TerrainPopulated`, 16×16 `Biomes`, 256-entry `HeightMap`; `Entities`, `TileEntities` and `TileTicks` are preserved verbatim. |
+| Unknown tags | all levels | Unmodelled keys at the chunk root, `Level`, section and `level.dat` root are kept and written back. |
 | Level | `level.dat` | gzip-compressed NBT with a `Data` compound (`version` 19133, `LevelName`, spawn, time, seed, generator). |
 
 Compression: gzip, zlib and "none" are all read, chosen from the chunk's
@@ -48,11 +49,13 @@ region.write_to(std::path::Path::new("region/r.0.0.mca"))?;
 
 ## Guarantees
 
-- **Round-trip.** Parsing then serialising a chunk preserves everything this
-  crate models: 12-bit block ids via `Add`, 4-bit metadata, block/sky light,
-  biomes and the height map. Hex "byte-for-byte" stability is not promised for
-  fields the crate does not model (entities, tile entities, tile ticks, unknown
-  tags), which are dropped on write.
+- **Round-trip.** Parsing then serialising a chunk or `level.dat` preserves
+  everything this crate models: 12-bit block ids via `Add`, 4-bit metadata,
+  block/sky light, biomes and the height map. It also preserves `Entities`,
+  `TileEntities`, `TileTicks` and unknown tags at every level, so editing a
+  block cannot drop a chest's items or a field this crate does not understand.
+  Hex “byte-for-byte” stability is not promised: unknown keys are written after
+  the modelled ones and empty lists normalise to element type 0.
 - **Safe on corrupt input.** Truncated regions, impossible lengths, unknown
   compression ids, non-UTF-8 names and over-deep nesting return an `Error`
   instead of panicking or allocating without bound. The NBT reader caps nesting
@@ -75,6 +78,10 @@ cargo test -p rscraft-save
   round-trips, region header/index math, and rejection of corrupt input.
 - `tests/roundtrip.rs` covers file-level chunk/region/level round-trips, atomic
   rewrite (no temp files left), and corruption handling.
+- `tests/preserve.rs` loads a chunk containing a chest with items, an entity, a
+  tile tick and unknown tags, edits a block, saves and reloads: the edit and
+  every opaque field survive. It also checks unknown `level.dat` `Data` and root
+  tags across an edit.
 - `tests/real_world.rs` validates against a world produced by a **real 1.8.9
   server**. That world is not committed: it lives under the gitignored
   `.cache/mc189/`.

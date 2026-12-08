@@ -15,7 +15,11 @@
 //!
 //! * **Round-trip.** Parsing then serialising a chunk or `level.dat` preserves
 //!   every field this crate models, including 12-bit block ids (`Add` array),
-//!   nibble metadata, block/sky light, biomes and the height map.
+//!   nibble metadata, block/sky light, biomes and the height map. It also
+//!   preserves what it does not model: `Entities`, `TileEntities`,
+//!   `TileTicks`, and unknown tags at the chunk root, `Level`, section and
+//!   `level.dat` root levels. Editing a block therefore cannot drop a chest's
+//!   items or a future save-format field.
 //! * **Never panics on bad data.** Truncated regions, impossible lengths,
 //!   unknown compression ids, non-UTF-8 names and over-deep nesting all return
 //!   [`Error`].

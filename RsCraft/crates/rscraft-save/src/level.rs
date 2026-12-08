@@ -15,6 +15,8 @@ const MAX_DECOMPRESSED: usize = 64 * 1024 * 1024;
 pub struct LevelDat {
     /// The `Data` compound.
     pub data: Tag,
+    /// Root tags other than `Data` (e.g. `DataVersion`), preserved on write.
+    pub root_extra: Vec<(String, Tag)>,
 }
 
 impl LevelDat {
@@ -38,6 +40,7 @@ impl LevelDat {
                 ("Difficulty".into(), Tag::Byte(1)),
                 ("initialized".into(), Tag::Byte(1)),
             ]),
+            root_extra: Vec::new(),
         }
     }
 
@@ -58,13 +61,28 @@ impl LevelDat {
         if !matches!(data, Tag::Compound(_)) {
             return Err(Error::Corrupt("level.dat Data is not a compound".into()));
         }
-        Ok(Self { data })
+        let root_extra = root
+            .as_compound()
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter(|(key, _)| key != "Data")
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Self { data, root_extra })
     }
 
     /// Serialise (gzip) into `level.dat` bytes.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let root = Tag::Compound(vec![("Data".into(), self.data.clone())]);
-        let plain = nbt::to_bytes("", &root)?;
+        let mut root = vec![("Data".into(), self.data.clone())];
+        for (key, value) in &self.root_extra {
+            if key != "Data" && !root.iter().any(|(existing, _)| existing == key) {
+                root.push((key.clone(), value.clone()));
+            }
+        }
+        let plain = nbt::to_bytes("", &Tag::Compound(root))?;
         crate::region::compress_gzip(&plain)
     }
 

@@ -9,6 +9,11 @@
 //!   exceeds 255.
 //! * `Data` (2048 bytes) — 4-bit metadata, low nibble for even indices.
 //! * `BlockLight` / `SkyLight` (2048 bytes) — 4-bit light levels.
+//!
+//! NBT this crate does not model is preserved: the `Entities`, `TileEntities`
+//! and `TileTicks` lists are carried through verbatim, and unknown tags at the
+//! root, `Level` and section levels are kept in `extra_*` fields so editing a
+//! chunk never drops a chest's contents or a future field.
 
 use crate::error::{Error, Result};
 use crate::nbt::Tag;
@@ -26,11 +31,46 @@ pub const CHUNK_HEIGHT: usize = 256;
 /// Biomes in one chunk (16x16).
 pub const BIOME_COUNT: usize = 256;
 
+/// Section keys this crate models; anything else is kept in
+/// [`Section::extra`] and written back unchanged.
+const KNOWN_SECTION_KEYS: &[&str] = &["Y", "Blocks", "Add", "Data", "BlockLight", "SkyLight"];
+
+/// `Level` keys this crate models; anything else is kept in
+/// [`Chunk::extra_level_tags`] and written back unchanged.
+const KNOWN_LEVEL_KEYS: &[&str] = &[
+    "V",
+    "xPos",
+    "zPos",
+    "LastUpdate",
+    "InhabitedTime",
+    "TerrainPopulated",
+    "LightPopulated",
+    "Biomes",
+    "HeightMap",
+    "Sections",
+    "Entities",
+    "TileEntities",
+    "TileTicks",
+];
+
+/// Compound entries whose keys are not in `known`.
+fn unknown_entries(tag: &Tag, known: &[&str]) -> Vec<(String, Tag)> {
+    tag.as_compound()
+        .map(|entries| {
+            entries
+                .iter()
+                .filter(|(key, _)| !known.contains(&key.as_str()))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// One 16x16x16 slice of a chunk, at a fixed section `y` (0..16).
 ///
 /// The large arrays are boxed so a [`Chunk`] (and each of its sections) moves
 /// cheaply instead of copying ~200 KB on the stack.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Section {
     /// Section index, `0..16`.
     pub y: i8,
@@ -44,6 +84,8 @@ pub struct Section {
     pub block_light: Box<[u8; NIBBLE_VOLUME]>,
     /// 4-bit sky light.
     pub sky_light: Box<[u8; NIBBLE_VOLUME]>,
+    /// Section keys this crate does not model, preserved on rewrite.
+    pub extra: Vec<(String, Tag)>,
 }
 
 /// Read or write the nibble at `index` in a packed array (even = low nibble).
@@ -77,6 +119,7 @@ impl Section {
             data: Box::new([0; NIBBLE_VOLUME]),
             block_light: Box::new([0; NIBBLE_VOLUME]),
             sky_light: Box::new([0; NIBBLE_VOLUME]),
+            extra: Vec::new(),
         }
     }
 
@@ -143,6 +186,7 @@ impl Section {
             data,
             block_light,
             sky_light,
+            extra: unknown_entries(tag, KNOWN_SECTION_KEYS),
         })
     }
 
@@ -167,12 +211,17 @@ impl Section {
         if let Some(add) = &self.add {
             entries.push(("Add".to_string(), Tag::ByteArray(add[..].to_vec())));
         }
+        for (key, value) in &self.extra {
+            if !entries.iter().any(|(existing, _)| existing == key) {
+                entries.push((key.clone(), value.clone()));
+            }
+        }
         Tag::Compound(entries)
     }
 }
 
 /// A 16x256x16 Anvil chunk plus the light/height/biome metadata.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Chunk {
     /// Chunk X, in chunks (matches `xPos`).
     pub x: i32,
@@ -192,6 +241,16 @@ pub struct Chunk {
     pub height_map: [i32; BIOME_COUNT],
     /// The 16 sections; `None` means an all-air section omitted from the file.
     pub sections: [Option<Section>; SECTION_COUNT],
+    /// The `Entities` list, preserved verbatim (items, mobs, arrows, …).
+    pub entities: Tag,
+    /// The `TileEntities` list, preserved verbatim (chests, signs, …).
+    pub tile_entities: Tag,
+    /// The `TileTicks` list when the source chunk had one, preserved verbatim.
+    pub tile_ticks: Option<Tag>,
+    /// `Level` keys this crate does not model, preserved on rewrite.
+    pub extra_level_tags: Vec<(String, Tag)>,
+    /// Root keys besides `Level`, preserved on rewrite.
+    pub extra_root_tags: Vec<(String, Tag)>,
 }
 
 impl Chunk {
@@ -207,6 +266,11 @@ impl Chunk {
             biomes: [0; BIOME_COUNT],
             height_map: [0; BIOME_COUNT],
             sections: std::array::from_fn(|_| None),
+            entities: Tag::List(Vec::new()),
+            tile_entities: Tag::List(Vec::new()),
+            tile_ticks: None,
+            extra_level_tags: Vec::new(),
+            extra_root_tags: Vec::new(),
         }
     }
 
@@ -289,6 +353,17 @@ impl Chunk {
             inhabited_time: level.get_i64("InhabitedTime").unwrap_or(0),
             terrain_populated: level.get_i8("TerrainPopulated").unwrap_or(0),
             light_populated: level.get_i8("LightPopulated").unwrap_or(0),
+            entities: level
+                .get("Entities")
+                .cloned()
+                .unwrap_or_else(|| Tag::List(Vec::new())),
+            tile_entities: level
+                .get("TileEntities")
+                .cloned()
+                .unwrap_or_else(|| Tag::List(Vec::new())),
+            tile_ticks: level.get("TileTicks").cloned(),
+            extra_level_tags: unknown_entries(level, KNOWN_LEVEL_KEYS),
+            extra_root_tags: unknown_entries(root, &["Level"]),
             ..Chunk::new(x, z)
         };
 
@@ -324,7 +399,7 @@ impl Chunk {
         sections.sort_by_key(|s| s.y);
         let section_tags = sections.iter().map(|s| s.to_nbt()).collect();
 
-        let level = Tag::Compound(vec![
+        let mut level = vec![
             ("V".to_string(), Tag::Int(1)),
             ("xPos".to_string(), Tag::Int(self.x)),
             ("zPos".to_string(), Tag::Int(self.z)),
@@ -344,10 +419,25 @@ impl Chunk {
                 Tag::IntArray(self.height_map.to_vec()),
             ),
             ("Sections".to_string(), Tag::List(section_tags)),
-            ("Entities".to_string(), Tag::List(Vec::new())),
-            ("TileEntities".to_string(), Tag::List(Vec::new())),
-        ]);
-        Tag::Compound(vec![("Level".to_string(), level)])
+            ("Entities".to_string(), self.entities.clone()),
+            ("TileEntities".to_string(), self.tile_entities.clone()),
+        ];
+        if let Some(tile_ticks) = &self.tile_ticks {
+            level.push(("TileTicks".to_string(), tile_ticks.clone()));
+        }
+        for (key, value) in &self.extra_level_tags {
+            if !level.iter().any(|(existing, _)| existing == key) {
+                level.push((key.clone(), value.clone()));
+            }
+        }
+
+        let mut root = vec![("Level".to_string(), Tag::Compound(level))];
+        for (key, value) in &self.extra_root_tags {
+            if key != "Level" && !root.iter().any(|(existing, _)| existing == key) {
+                root.push((key.clone(), value.clone()));
+            }
+        }
+        Tag::Compound(root)
     }
 
     /// Parse an uncompressed chunk NBT payload.
