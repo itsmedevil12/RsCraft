@@ -15,9 +15,12 @@
 
 pub mod backend;
 pub mod camera;
+pub mod chunkmeshes;
 pub mod collision;
 pub mod mesh;
 pub mod palette;
+pub mod shapes;
+pub mod targeting;
 pub mod touch;
 pub mod ui;
 
@@ -28,8 +31,11 @@ pub mod gpu;
 
 pub use backend::{FrameView, NullBackend, RenderBackend};
 pub use camera::{FlyCamera, FlyInput};
-pub use collision::{WorldCollision, block_collision_box};
+pub use chunkmeshes::{ChunkMeshes, affected_chunks};
+pub use collision::{WorldCollision, block_collision_box, block_collision_boxes};
 pub use mesh::{Mesh, Vertex, mesh_world};
+pub use shapes::{BlockShape, ID_SLAB, ID_STAIRS};
+pub use targeting::{BlockHit, REACH_CREATIVE, REACH_SURVIVAL, raycast};
 pub use touch::{TouchInput, TouchLayout};
 pub use ui::{Overlay, UiVertex};
 

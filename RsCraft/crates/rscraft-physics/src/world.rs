@@ -1,9 +1,9 @@
 //! The minimal world the physics needs: block collision shapes and slipperiness.
 //!
 //! Nothing here loads a level or knows about chunks. A caller supplies any type
-//! implementing [`World`]; the crate only ever asks it two questions — "what is
-//! the collision box of this block?" and "how slippery is this block?" — which
-//! is all 1.8's `Entity.moveEntity` and `moveEntityWithHeading` need.
+//! implementing [`World`]; the crate only ever asks it two questions — "what are
+//! this block's collision boxes?" and "how slippery is it?" — which is all 1.8's
+//! `Entity.moveEntity` and `moveEntityWithHeading` need.
 
 use crate::aabb::Aabb;
 use crate::java::floor_i32;
@@ -11,9 +11,20 @@ use crate::math::DEFAULT_SLIPPERINESS;
 
 /// Read-only view of the blocks around the player.
 pub trait World {
-    /// The block's collision box in world coordinates, or `None` for air and
-    /// any block with no collision shape. Vanilla's `getCollisionBoundingBox`.
+    /// The block's first collision box in world coordinates, or `None` for air
+    /// and any block with no collision shape. Vanilla's
+    /// `getCollisionBoundingBox`.
     fn collision_box(&self, x: i32, y: i32, z: i32) -> Option<Aabb>;
+
+    /// Every collision box of one block. Full blocks return one; stairs return
+    /// two (a base slab plus an upper step), which is why this is plural. The
+    /// default wraps [`World::collision_box`].
+    fn collision_boxes(&self, x: i32, y: i32, z: i32) -> Vec<Aabb> {
+        match self.collision_box(x, y, z) {
+            Some(b) => vec![b],
+            None => Vec::new(),
+        }
+    }
 
     /// The block's `slipperiness`. Only consulted for the block directly under
     /// the player's feet. Defaults to the ordinary `0.6`.
@@ -39,9 +50,7 @@ pub trait World {
         for x in x0..x1 {
             for y in y0..y1 {
                 for z in z0..z1 {
-                    if let Some(b) = self.collision_box(x, y, z) {
-                        out.push(b);
-                    }
+                    out.extend(self.collision_boxes(x, y, z));
                 }
             }
         }
@@ -63,7 +72,7 @@ pub trait World {
         for x in x0..x1 {
             for y in y0..y1 {
                 for z in z0..z1 {
-                    if self.collision_box(x, y, z).is_some() {
+                    if !self.collision_boxes(x, y, z).is_empty() {
                         return true;
                     }
                 }

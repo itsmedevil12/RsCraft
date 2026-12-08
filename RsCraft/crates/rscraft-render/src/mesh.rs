@@ -1,12 +1,15 @@
 //! Chunk meshing: a world in, vertices out.
 //!
 //! Pure CPU, no GPU type in sight, so the face counts are testable on a machine
-//! with no display. The only thing this does beyond naively emitting cubes is
-//! **hidden-face culling**: a face is dropped when the block on the other side
-//! of it is opaque, so a 6-layer flat world emits its 256 top faces per chunk
-//! and nothing else.
+//! with no display. A block is drawn as the boxes its [`crate::shapes`] shape
+//! describes — a full cube is one box, a slab one half box, a stair two boxes —
+//! and a box face is dropped (**hidden-face culling**) when it lies on a cell
+//! boundary next to a full opaque cube. Partial blocks therefore keep the faces
+//! they expose over their neighbour, which is what lets a slab sit on the ground
+//! and still show its top.
 
 use crate::palette;
+use crate::shapes::{self, LocalBox};
 use rscraft_world::chunk::{CHUNK_HEIGHT, CHUNK_SECTIONS, CHUNK_SIZE, SECTION_HEIGHT};
 use rscraft_world::world::{ChunkPos, World};
 use rscraft_world::{Block, Chunk};
@@ -45,7 +48,7 @@ impl Face {
         }
     }
 
-    /// The face's four corners, as block-local offsets, wound
+    /// The face's four corners, as unit-cube offsets (`0` or `1`), wound
     /// counter-clockwise seen from outside the block.
     pub const fn corners(self) -> [[i16; 3]; 4] {
         match self {
@@ -62,34 +65,33 @@ impl Face {
 /// Two triangles over four corners, wound the same way as [`Face::corners`].
 const QUAD_INDICES: [u32; 6] = [0, 1, 2, 0, 2, 3];
 
-/// A vertex in **12 bytes**: an integer block position and a pre-shaded colour.
+/// A vertex in **16 bytes**: a `f32` block position and a pre-shaded colour.
+///
+/// Positions are `f32` rather than `i16` so slabs and stairs can sit on half
+/// boundaries (`0.5`); every coordinate the mesher emits is `0`, `0.5` or `1`
+/// plus an integer block offset, so the value is exact.
 ///
 /// No UV, no normal, no texture layer — flat colours need none of them, and
-/// the face shading is baked into the colour at mesh time. Positions are exact
-/// integers because every corner of a block cube is on a block boundary, which
-/// is why `i16` is lossless here and `f32` would have been 12 bytes alone.
+/// the face shading is baked into the colour at mesh time.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "gpu", derive(bytemuck::Pod, bytemuck::Zeroable))]
 pub struct Vertex {
-    /// World `(x, y, z)` in block units, `w` unused.
-    pub pos: [i16; 4],
+    /// World `(x, y, z)` in block units.
+    pub pos: [f32; 3],
     /// RGBA8, already multiplied by the face shade.
     pub color: [u8; 4],
 }
 
 impl Vertex {
-    pub const SIZE: usize = 12;
+    pub const SIZE: usize = 16;
 
-    pub const fn new(pos: [i16; 3], color: [u8; 4]) -> Self {
-        Self {
-            pos: [pos[0], pos[1], pos[2], 0],
-            color,
-        }
+    pub fn new(pos: [f32; 3], color: [u8; 4]) -> Self {
+        Self { pos, color }
     }
 
-    pub fn position(&self) -> [i16; 3] {
-        [self.pos[0], self.pos[1], self.pos[2]]
+    pub fn position(&self) -> [f32; 3] {
+        self.pos
     }
 }
 
@@ -99,11 +101,10 @@ mod vertex_gpu {
 
     impl Vertex {
         /// The buffer layout this struct describes, for a backend that wants
-        /// real attributes. Kept next to the struct so the two cannot drift:
-        /// the offsets are `offset_of!`, not literals.
+        /// real attributes. Kept next to the struct so the two cannot drift.
         pub fn layout() -> wgpu::VertexBufferLayout<'static> {
             const ATTRS: [wgpu::VertexAttribute; 2] =
-                wgpu::vertex_attr_array![0 => Sint16x4, 1 => Unorm8x4];
+                wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
             wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
                 step_mode: wgpu::VertexStepMode::Vertex,
@@ -133,6 +134,15 @@ impl Mesh {
         self.vertices.reserve(faces * 4);
         self.indices.reserve(faces * 6);
     }
+
+    /// Appends `other` after this mesh, offsetting its indices. Used to
+    /// concatenate per-chunk meshes into one draw.
+    pub fn append(&mut self, other: &Mesh) {
+        let base = self.vertices.len() as u32;
+        self.vertices.extend_from_slice(&other.vertices);
+        self.indices.extend(other.indices.iter().map(|i| base + i));
+        self.faces += other.faces;
+    }
 }
 
 /// Accumulates vertices for one mesh.
@@ -151,23 +161,11 @@ impl MeshBuilder {
         self.mesh.reserve(faces);
     }
 
-    /// Adds `block`'s `face` at block position `(x, y, z)`.
-    pub fn face(&mut self, block: Block, face: Face, x: i32, y: i32, z: i32) {
-        // i16 positions hold anything inside a +/-32767 block world, which is
-        // far past where this milestone goes; saturate rather than wrap.
-        let sat = |v: i32| v.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-        let base = [sat(x), sat(y), sat(z)];
-        let color = palette::face_color(block, face);
+    /// Adds a quad (four corners, counter-clockwise) with a flat colour.
+    pub fn quad(&mut self, corners: [[f32; 3]; 4], color: [u8; 4]) {
         let first = self.mesh.vertices.len() as u32;
-        for corner in face.corners() {
-            self.mesh.vertices.push(Vertex::new(
-                [
-                    base[0].saturating_add(corner[0]),
-                    base[1].saturating_add(corner[1]),
-                    base[2].saturating_add(corner[2]),
-                ],
-                color,
-            ));
+        for c in corners {
+            self.mesh.vertices.push(Vertex::new(c, color));
         }
         self.mesh
             .indices
@@ -180,6 +178,60 @@ impl MeshBuilder {
     }
 }
 
+/// Whether `face` of `b` lies on the cell boundary (so a neighbour could hide
+/// it). Interior faces like a slab's top at `0.5` never lie on a boundary.
+fn face_on_boundary(b: &LocalBox, face: Face) -> bool {
+    match face {
+        Face::NegX => b[0] == 0.0,
+        Face::PosX => b[3] == 1.0,
+        Face::NegY => b[1] == 0.0,
+        Face::PosY => b[4] == 1.0,
+        Face::NegZ => b[2] == 0.0,
+        Face::PosZ => b[5] == 1.0,
+    }
+}
+
+/// `face` of a local box, in world coordinates, wound as [`Face::corners`].
+fn box_face_quad(b: &LocalBox, face: Face, origin: [f32; 3]) -> [[f32; 3]; 4] {
+    let pick = |c: i16, lo: f32, hi: f32| if c == 1 { hi } else { lo };
+    let mut out = [[0.0; 3]; 4];
+    for (i, c) in face.corners().into_iter().enumerate() {
+        out[i] = [
+            origin[0] + pick(c[0], b[0], b[3]),
+            origin[1] + pick(c[1], b[1], b[4]),
+            origin[2] + pick(c[2], b[2], b[5]),
+        ];
+    }
+    out
+}
+
+/// Whether the block at `(x, y, z)` fully hides a face of the block it touches.
+/// Below the world counts as solid, so the bottom layer draws no underside.
+fn neighbour_hides(world: &World, x: i32, y: i32, z: i32) -> bool {
+    if y < 0 {
+        return true;
+    }
+    shapes::occludes_full_face(world.get(x, y, z))
+}
+
+/// Emits every visible face of one block's shape boxes.
+fn emit_block(world: &World, builder: &mut MeshBuilder, block: Block, x: i32, y: i32, z: i32) {
+    let origin = [x as f32, y as f32, z as f32];
+    let (boxes, n) = shapes::block_boxes(block);
+    for b in &boxes[..n] {
+        for face in Face::ALL {
+            let (dx, dy, dz) = face.step();
+            if face_on_boundary(b, face) && neighbour_hides(world, x + dx, y + dy, z + dz) {
+                continue;
+            }
+            builder.quad(
+                box_face_quad(b, face, origin),
+                palette::face_color(block, face),
+            );
+        }
+    }
+}
+
 /// Meshes a whole chunk at chunk position `pos` inside `world`, so the blocks of
 /// the neighbouring chunks can hide this chunk's border faces.
 pub fn mesh_chunk(world: &World, pos: ChunkPos) -> Mesh {
@@ -187,7 +239,7 @@ pub fn mesh_chunk(world: &World, pos: ChunkPos) -> Mesh {
         return Mesh::default();
     };
     let mut builder = MeshBuilder::new();
-    builder.reserve(usize::from(CHUNK_SIZE * CHUNK_SIZE));
+    builder.reserve(CHUNK_SIZE * CHUNK_SIZE);
     mesh_chunk_into(world, chunk, &mut builder);
     builder.finish()
 }
@@ -209,13 +261,7 @@ fn mesh_chunk_into(world: &World, chunk: &Chunk, builder: &mut MeshBuilder) {
                         continue;
                     }
                     let (wx, wy, wz) = (origin_x + x as i32, y as i32, origin_z + z as i32);
-                    for face in Face::ALL {
-                        let (dx, dy, dz) = face.step();
-                        if world.is_hidden_neighbour(wx + dx, wy + dy, wz + dz) {
-                            continue;
-                        }
-                        builder.face(block, face, wx, wy, wz);
-                    }
+                    emit_block(world, builder, block, wx, wy, wz);
                 }
             }
         }
@@ -245,8 +291,10 @@ pub fn naive_face_count(chunk: &Chunk) -> usize {
     for y in 0..CHUNK_HEIGHT {
         for z in 0..CHUNK_SIZE {
             for x in 0..CHUNK_SIZE {
-                if !chunk.get(x, y, z).is_air() {
-                    n += 6;
+                let block = chunk.get(x, y, z);
+                if !block.is_air() {
+                    let (_, boxes) = shapes::block_boxes(block);
+                    n += 6 * boxes;
                 }
             }
         }
@@ -257,21 +305,19 @@ pub fn naive_face_count(chunk: &Chunk) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shapes::{ID_SLAB, ID_STAIRS};
     use rscraft_world::world::ChunkPos;
 
     #[test]
-    fn a_vertex_is_twelve_bytes() {
-        assert_eq!(std::mem::size_of::<Vertex>(), 12);
+    fn a_vertex_is_sixteen_bytes() {
+        assert_eq!(std::mem::size_of::<Vertex>(), 16);
         assert_eq!(std::mem::size_of::<Vertex>(), Vertex::SIZE);
-        // Position first, then colour: the layout the shader declares.
         assert_eq!(std::mem::offset_of!(Vertex, pos), 0);
-        assert_eq!(std::mem::offset_of!(Vertex, color), 8);
+        assert_eq!(std::mem::offset_of!(Vertex, color), 12);
     }
 
     #[test]
     fn every_face_is_wound_outward() {
-        // The geometric normal of a face's first triangle must point the way
-        // the face does: clockwise winding renders nothing on a back-face cull.
         let expected = [
             [-1.0, 0.0, 0.0],
             [1.0, 0.0, 0.0],
@@ -332,6 +378,48 @@ mod tests {
         // Only the four sides and the top are drawn: below the world is solid.
         let expected = 4 * CHUNK_SIZE * CHUNK_HEIGHT + CHUNK_SIZE * CHUNK_SIZE;
         assert_eq!(mesh_world(&world).faces, expected);
+    }
+
+    #[test]
+    fn a_slab_on_air_draws_a_half_block() {
+        let mut world = World::new();
+        let mut chunk = Chunk::new(0, 0);
+        chunk.set(8, 8, 8, Block::new(ID_SLAB, 0));
+        world.insert(chunk);
+        let mesh = mesh_world(&world);
+        // A free half-slab shows all six boxes' faces (its top is interior).
+        assert_eq!(mesh.faces, 6);
+        let max_y = mesh
+            .vertices
+            .iter()
+            .map(|v| v.pos[1])
+            .fold(f32::MIN, f32::max);
+        assert!((max_y - 8.5).abs() < 1e-6, "slab top at {max_y}");
+    }
+
+    #[test]
+    fn a_slab_on_the_ground_culls_its_bottom() {
+        let mut world = World::new();
+        let mut chunk = Chunk::new(0, 0);
+        chunk.set(8, 8, 8, Block::STONE); // ground
+        chunk.set(8, 9, 8, Block::new(ID_SLAB, 0)); // slab on top
+        world.insert(chunk);
+        // Stone draws all 6 faces (the partial slab does not hide its top);
+        // the slab draws 5, its underside culled against the stone: 11 total.
+        assert_eq!(mesh_world(&world).faces, 11);
+    }
+
+    #[test]
+    fn a_stair_draws_more_than_a_slab() {
+        let mut slab = World::new();
+        let mut c = Chunk::new(0, 0);
+        c.set(8, 8, 8, Block::new(ID_SLAB, 0));
+        slab.insert(c);
+        let mut stair = World::new();
+        let mut c = Chunk::new(0, 0);
+        c.set(8, 8, 8, Block::new(ID_STAIRS, 0));
+        stair.insert(c);
+        assert!(mesh_world(&stair).faces > mesh_world(&slab).faces);
     }
 
     #[test]

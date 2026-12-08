@@ -27,6 +27,17 @@ Press **F** to toggle the free-fly debug camera (then Space/Ctrl are up/down and
 Shift boosts). Movement is simulated at 20 ticks per second and the camera is
 interpolated between ticks, so it stays smooth at any frame rate.
 
+Editing a block: left-click **breaks** the highlighted block, right-click
+**places** the selected hotbar block against the face you are looking at. Reach
+is 4.5 blocks on foot (5.0 while flying), like 1.8. **1-5** or the mouse wheel
+pick a hotbar slot — stone, dirt, grass, stone slab, oak stairs. The highlighted
+block is outlined; a small counter in the top-left is the frame rate.
+
+Slabs and stairs collide as half-blocks, and stairs collide as two boxes (a base
+slab plus a step), so the 1.8 step-up climbs them — walk into a 0.5 slab and you
+rise onto it without jumping. A block edit re-meshes only the chunks it touches
+(the edited chunk, plus a neighbour when the block is on a chunk border).
+
 ## Android arm64
 
 ```sh

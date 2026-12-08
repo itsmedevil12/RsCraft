@@ -158,6 +158,134 @@ impl Overlay {
             );
         }
     }
+
+    /// A filled axis-aligned rectangle in pixels.
+    pub fn rect(&mut self, size: (f32, f32), x0: f32, y0: f32, x1: f32, y1: f32, color: [u8; 4]) {
+        self.triangle(size, [[x0, y0], [x1, y0], [x1, y1]], color);
+        self.triangle(size, [[x0, y0], [x1, y1], [x0, y1]], color);
+    }
+
+    /// A quad whose corners are already in normalised device coordinates. Unlike
+    /// [`Overlay::triangle`] there is no pixel conversion; screen-UI uses it, and
+    /// so does the projected block outline.
+    pub fn quad_ndc(&mut self, corners: [[f32; 2]; 4], color: [u8; 4]) {
+        for i in [0, 1, 2, 0, 2, 3] {
+            self.vertices.push(UiVertex {
+                pos: corners[i],
+                color,
+            });
+        }
+    }
+
+    /// A thick line segment between two NDC points, width in NDC units.
+    pub fn line_ndc(&mut self, a: [f32; 2], b: [f32; 2], thickness: f32, color: [u8; 4]) {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-6 {
+            return;
+        }
+        let (nx, ny) = (-dy / len * thickness * 0.5, dx / len * thickness * 0.5);
+        self.quad_ndc(
+            [
+                [a[0] + nx, a[1] + ny],
+                [b[0] + nx, b[1] + ny],
+                [b[0] - nx, b[1] - ny],
+                [a[0] - nx, a[1] - ny],
+            ],
+            color,
+        );
+    }
+
+    /// A right-aligned-segments decimal number drawn with seven-segment digits,
+    /// top-left at `(x, y)` pixels. Returns the width drawn. There is no font, so
+    /// this is how text-free numbers (like the FPS counter) are shown.
+    pub fn number(
+        &mut self,
+        size: (f32, f32),
+        x: f32,
+        y: f32,
+        height: f32,
+        value: u32,
+        color: [u8; 4],
+    ) -> f32 {
+        let digits = decimal_digits(value);
+        let w = height * 0.55;
+        let gap = height * 0.22;
+        let t = (height * 0.16).max(1.0);
+        let mut cx = x;
+        for &d in &digits {
+            self.seven_seg(size, cx, y, w, height, t, d, color);
+            cx += w + gap;
+        }
+        cx - x
+    }
+
+    /// One seven-segment digit.
+    #[allow(clippy::too_many_arguments)]
+    fn seven_seg(
+        &mut self,
+        size: (f32, f32),
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        t: f32,
+        digit: u8,
+        color: [u8; 4],
+    ) {
+        // Bit per segment: 0=a(top) 1=b(tr) 2=c(br) 3=d(bottom) 4=e(bl) 5=f(tl) 6=g(mid).
+        let mask = SEGMENTS[(digit.min(9)) as usize];
+        let seg = |bit: u8| mask & (1 << bit) != 0;
+        let mid = y + h * 0.5;
+        if seg(0) {
+            self.rect(size, x, y, x + w, y + t, color);
+        }
+        if seg(1) {
+            self.rect(size, x + w - t, y, x + w, mid, color);
+        }
+        if seg(2) {
+            self.rect(size, x + w - t, mid, x + w, y + h, color);
+        }
+        if seg(3) {
+            self.rect(size, x, y + h - t, x + w, y + h, color);
+        }
+        if seg(4) {
+            self.rect(size, x, mid, x + t, y + h, color);
+        }
+        if seg(5) {
+            self.rect(size, x, y, x + t, mid, color);
+        }
+        if seg(6) {
+            self.rect(size, x, mid - t * 0.5, x + w, mid + t * 0.5, color);
+        }
+    }
+}
+
+/// Seven-segment bit masks for the digits 0..=9.
+const SEGMENTS: [u8; 10] = [
+    0b011_1111, // 0: a b c d e f
+    0b000_0110, // 1: b c
+    0b101_1011, // 2: a b d e g
+    0b100_1111, // 3: a b c d g
+    0b110_0110, // 4: b c f g
+    0b110_1101, // 5: a c d f g
+    0b111_1101, // 6: a c d e f g
+    0b000_0111, // 7: a b c
+    0b111_1111, // 8: all
+    0b110_1111, // 9: a b c d f g
+];
+
+fn decimal_digits(mut value: u32) -> Vec<u8> {
+    if value == 0 {
+        return vec![0];
+    }
+    let mut out = Vec::new();
+    while value > 0 {
+        out.push((value % 10) as u8);
+        value /= 10;
+    }
+    out.reverse();
+    out
 }
 
 #[cfg(test)]
@@ -212,6 +340,31 @@ mod tests {
             assert!((-1.001..=1.001).contains(&v.pos[0]), "{v:?}");
             assert!((-1.001..=1.001).contains(&v.pos[1]), "{v:?}");
         }
+    }
+
+    #[test]
+    fn rectangles_and_lines_are_two_triangles_each() {
+        let mut o = Overlay::new();
+        o.rect(SIZE, 10.0, 10.0, 100.0, 50.0, [255; 4]);
+        assert_eq!(o.triangles(), 2);
+        o.line_ndc([-1.0, 0.0], [1.0, 0.0], 0.02, [255; 4]);
+        assert_eq!(o.triangles(), 4);
+    }
+
+    #[test]
+    fn a_seven_segment_number_lights_the_right_segments() {
+        // "1" lights b and c (2 rects, 4 triangles).
+        let mut one = Overlay::new();
+        one.number(SIZE, 10.0, 10.0, 40.0, 1, [255; 4]);
+        assert_eq!(one.triangles(), 4);
+        // "8" lights all seven (7 rects, 14 triangles).
+        let mut eight = Overlay::new();
+        eight.number(SIZE, 10.0, 10.0, 40.0, 8, [255; 4]);
+        assert_eq!(eight.triangles(), 14);
+        // "12": 1 (2) + 2 (5) segments, two triangles each.
+        let mut twelve = Overlay::new();
+        twelve.number(SIZE, 0.0, 0.0, 40.0, 12, [255; 4]);
+        assert_eq!(twelve.triangles(), (2 + 5) * 2);
     }
 
     #[test]

@@ -21,10 +21,19 @@ pub enum TouchButton {
     Sprint,
     Sneak,
     Fly,
+    Break,
+    Place,
 }
 
 impl TouchButton {
-    pub const ALL: [Self; 4] = [Self::Jump, Self::Sprint, Self::Sneak, Self::Fly];
+    pub const ALL: [Self; 6] = [
+        Self::Jump,
+        Self::Sprint,
+        Self::Sneak,
+        Self::Fly,
+        Self::Break,
+        Self::Place,
+    ];
 
     pub const fn index(self) -> usize {
         match self {
@@ -32,6 +41,8 @@ impl TouchButton {
             Self::Sprint => 1,
             Self::Sneak => 2,
             Self::Fly => 3,
+            Self::Break => 4,
+            Self::Place => 5,
         }
     }
 }
@@ -93,6 +104,18 @@ impl TouchLayout {
                 cy: height * 0.86,
                 radius: small,
             },
+            ButtonGeometry {
+                kind: TouchButton::Break,
+                cx: width * 0.62,
+                cy: height * 0.70,
+                radius: small,
+            },
+            ButtonGeometry {
+                kind: TouchButton::Place,
+                cx: width * 0.72,
+                cy: height * 0.74,
+                radius: small,
+            },
         ];
         Self {
             width,
@@ -117,6 +140,32 @@ impl TouchLayout {
             } else {
                 None
             }
+        })
+    }
+
+    /// The hotbar slot rectangles `(x0, y0, x1, y1)`, in pixels.
+    pub fn hotbar_slots(&self) -> Vec<(f32, f32, f32, f32)> {
+        let slot = (self.width.min(self.height) * 0.09).clamp(40.0, 90.0);
+        let gap = slot * 0.16;
+        let count = 5.0;
+        let total = count * slot + (count - 1.0) * gap;
+        let x0 = (self.width - total) * 0.5;
+        let y0 = self.height - slot - slot * 0.25;
+        (0..5)
+            .map(|i| {
+                let x = x0 + i as f32 * (slot + gap);
+                (x, y0, x + slot, y0 + slot)
+            })
+            .collect()
+    }
+
+    /// The hotbar slot under `pos`, if any.
+    pub fn hotbar_at(&self, pos: (f64, f64)) -> Option<usize> {
+        self.hotbar_slots().iter().position(|&(x0, y0, x1, y1)| {
+            pos.0 >= f64::from(x0)
+                && pos.0 <= f64::from(x1)
+                && pos.1 >= f64::from(y0)
+                && pos.1 <= f64::from(y1)
         })
     }
 
@@ -201,7 +250,41 @@ fn button_colors(kind: TouchButton, held: bool) -> ([u8; 4], [u8; 4]) {
         TouchButton::Sprint => ([80, 150, 255, a], [255, 255, 255, 220]),
         TouchButton::Sneak => ([240, 170, 70, a], [255, 255, 255, 220]),
         TouchButton::Fly => ([190, 130, 240, a], [255, 255, 255, 220]),
+        TouchButton::Break => ([230, 90, 90, a], [255, 255, 255, 220]),
+        TouchButton::Place => ([90, 210, 210, a], [255, 255, 255, 220]),
     }
+}
+
+/// A thick line segment in pixels, used for the button glyphs.
+fn px_line(
+    out: &mut Overlay,
+    size: (f32, f32),
+    a: (f32, f32),
+    b: (f32, f32),
+    width: f32,
+    color: [u8; 4],
+) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = (dx * dx + dy * dy).sqrt().max(1e-6);
+    let (nx, ny) = (-dy / len * width * 0.5, dx / len * width * 0.5);
+    out.triangle(
+        size,
+        [
+            [a.0 + nx, a.1 + ny],
+            [b.0 + nx, b.1 + ny],
+            [b.0 - nx, b.1 - ny],
+        ],
+        color,
+    );
+    out.triangle(
+        size,
+        [
+            [a.0 + nx, a.1 + ny],
+            [b.0 - nx, b.1 - ny],
+            [a.0 - nx, a.1 - ny],
+        ],
+        color,
+    );
 }
 
 /// A simple distinct glyph per button so they are tellable apart without text.
@@ -252,6 +335,57 @@ fn glyph_shape(out: &mut Overlay, size: (f32, f32), b: &ButtonGeometry, color: [
                 color,
             );
         }
+        TouchButton::Break => {
+            // An X.
+            let r = s * 0.95;
+            px_line(out, size, (x - r, y - r), (x + r, y + r), s * 0.45, color);
+            px_line(out, size, (x - r, y + r), (x + r, y - r), s * 0.45, color);
+        }
+        TouchButton::Place => {
+            // A plus.
+            let r = s * 0.95;
+            px_line(out, size, (x - r, y), (x + r, y), s * 0.45, color);
+            px_line(out, size, (x, y - r), (x, y + r), s * 0.45, color);
+        }
+    }
+}
+
+/// Draws the five-slot hotbar, highlighting `selected` and filling each slot
+/// with the given swatch colour.
+pub fn draw_hotbar(
+    out: &mut Overlay,
+    layout: &TouchLayout,
+    selected: usize,
+    swatches: &[[u8; 4]; 5],
+) {
+    let size = (layout.width, layout.height);
+    for (i, &(x0, y0, x1, y1)) in layout.hotbar_slots().iter().enumerate() {
+        let sel = i == selected;
+        let bg = if sel {
+            [28, 28, 40, 210]
+        } else {
+            [18, 18, 26, 170]
+        };
+        out.rect(size, x0, y0, x1, y1, bg);
+        let border = if sel {
+            [255, 255, 255, 235]
+        } else {
+            [120, 120, 135, 140]
+        };
+        let t = 2.0;
+        out.rect(size, x0, y0, x1, y0 + t, border);
+        out.rect(size, x0, y1 - t, x1, y1, border);
+        out.rect(size, x0, y0, x0 + t, y1, border);
+        out.rect(size, x1 - t, y0, x1, y1, border);
+        let inset = (x1 - x0) * 0.22;
+        out.rect(
+            size,
+            x0 + inset,
+            y0 + inset,
+            x1 - inset,
+            y1 - inset,
+            swatches[i],
+        );
     }
 }
 
@@ -271,7 +405,7 @@ pub struct TouchInput {
     pub look: Option<u64>,
     pub look_last: (f64, f64),
     /// Which finger is holding each action button, by [`TouchButton::index`].
-    held: [Option<u64>; 4],
+    held: [Option<u64>; 6],
 }
 
 impl TouchInput {
@@ -353,6 +487,14 @@ impl TouchInput {
 
     pub fn fly(&self) -> bool {
         self.button(TouchButton::Fly)
+    }
+
+    pub fn break_block(&self) -> bool {
+        self.button(TouchButton::Break)
+    }
+
+    pub fn place_block(&self) -> bool {
+        self.button(TouchButton::Place)
     }
 
     /// The stick as forward/strafe in `-1..=1`.
@@ -493,6 +635,43 @@ mod tests {
         assert_eq!(t.stick, None, "a button press is not the stick");
         t.up(7);
         assert!(!t.jump());
+    }
+
+    #[test]
+    fn break_and_place_buttons_report_pressed() {
+        let l = layout();
+        let mut t = TouchInput::default();
+        for b in &l.buttons {
+            if b.kind == TouchButton::Break || b.kind == TouchButton::Place {
+                t.down(
+                    b.kind.index() as u64 + 20,
+                    (f64::from(b.cx), f64::from(b.cy)),
+                    &l,
+                );
+            }
+        }
+        assert!(t.break_block() && t.place_block());
+        assert!(!t.jump());
+    }
+
+    #[test]
+    fn the_hotbar_hit_tests_each_slot() {
+        let l = layout();
+        let slots = l.hotbar_slots();
+        assert_eq!(slots.len(), 5);
+        for (i, s) in slots.iter().enumerate() {
+            let centre = (f64::from((s.0 + s.2) * 0.5), f64::from((s.1 + s.3) * 0.5));
+            assert_eq!(l.hotbar_at(centre), Some(i));
+        }
+        assert_eq!(l.hotbar_at((1.0, 1.0)), None);
+    }
+
+    #[test]
+    fn the_hotbar_draws_five_slots() {
+        let l = layout();
+        let mut out = Overlay::new();
+        draw_hotbar(&mut out, &l, 0, &[[10, 20, 30, 255]; 5]);
+        assert!(out.triangles() >= 5 * 10, "{}", out.triangles());
     }
 
     #[test]

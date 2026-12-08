@@ -27,15 +27,15 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
 }
 
 // Matches rscraft_render::mesh::Vertex:
-//   @location(0) pos:   [i16; 4]  (Sint16x4, offset 0)
-//   @location(1) color: [u8; 4]   (Unorm8x4, offset 8)
+//   @location(0) pos:   [f32; 3]  (Float32x3, offset 0)
+//   @location(1) color: [u8; 4]   (Unorm8x4, offset 12)
 @vertex
 fn vs_terrain(
-    @location(0) pos: vec4<i32>,
+    @location(0) pos: vec3<f32>,
     @location(1) color: vec4<f32>,
 ) -> VsOut {
     var out: VsOut;
-    out.clip_position = globals.view_proj * vec4<f32>(vec3<f32>(pos.xyz), 1.0);
+    out.clip_position = globals.view_proj * vec4<f32>(pos, 1.0);
     out.color = color;
     return out;
 }

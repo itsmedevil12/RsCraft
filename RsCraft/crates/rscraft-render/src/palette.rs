@@ -6,6 +6,7 @@
 //! sides are dirt, which is what 1.8's grass block looks like from outside.
 
 use crate::mesh::Face;
+use crate::shapes::{ID_SLAB, ID_STAIRS};
 use rscraft_world::Block;
 use rscraft_world::block::{ID_BEDROCK, ID_DIRT, ID_GRASS, ID_STONE};
 
@@ -33,6 +34,9 @@ fn base_color(block: Block, face: Face) -> [u8; 3] {
             Face::NegY => [0x86, 0x60, 0x43],
             _ => [0x79, 0x58, 0x3f],
         },
+        // Stone slab reads as smooth stone; oak stairs as planks.
+        ID_SLAB => [0x8a, 0x8a, 0x8a],
+        ID_STAIRS => [0x9c, 0x7d, 0x4e],
         _ => [0xff, 0x00, 0xff],
     }
 }

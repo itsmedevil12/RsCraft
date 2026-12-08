@@ -157,29 +157,33 @@ fn every_face_becomes_four_vertices_and_two_triangles() {
 }
 
 #[test]
-fn vertices_are_twelve_bytes_of_geometry() {
+fn vertices_are_sixteen_bytes_of_geometry() {
     let mesh = mesh_world(&flat_world(1));
-    assert_eq!(std::mem::size_of::<Vertex>(), 12);
-    assert_eq!(Vertex::SIZE, 12);
+    assert_eq!(std::mem::size_of::<Vertex>(), 16);
+    assert_eq!(Vertex::SIZE, 16);
     let bytes = mesh.vertices.len() * Vertex::SIZE;
-    assert_eq!(bytes, mesh.faces * 4 * 12);
-    // A 3x3 flat world is 165 KiB of vertices, not megabytes.
-    assert!(bytes < 256 * 1024, "{bytes} bytes");
+    assert_eq!(bytes, mesh.faces * 4 * 16);
+    // A 3x3 flat world is a few hundred KiB of vertices, not megabytes.
+    assert!(bytes < 512 * 1024, "{bytes} bytes");
 }
 
 #[test]
 fn mesh_positions_land_on_block_boundaries() {
-    // A vertex position is exact in i16 because every corner of a cube is at a
-    // whole block coordinate: this is what makes 12-byte vertices lossless.
+    // A vertex position is exact in f32 because every corner of a cube is at a
+    // whole block coordinate (or a half, for slabs and stairs).
     let world = flat_world(0);
     let mesh = mesh_world(&world);
     for vertex in &mesh.vertices {
         let [x, y, z] = vertex.position();
-        assert!((0..=CHUNK_SIZE as i16).contains(&x), "{vertex:?}");
-        assert!((0..=CHUNK_HEIGHT as i16).contains(&y), "{vertex:?}");
-        assert!((0..=CHUNK_SIZE as i16).contains(&z), "{vertex:?}");
+        assert!((0.0..=CHUNK_SIZE as f32).contains(&x), "{vertex:?}");
+        assert!((0.0..=CHUNK_HEIGHT as f32).contains(&y), "{vertex:?}");
+        assert!((0.0..=CHUNK_SIZE as f32).contains(&z), "{vertex:?}");
     }
     // The grass block occupies y 5, so nothing reaches past the y 6 surface.
-    let top = mesh.vertices.iter().map(|v| v.position()[1]).max();
-    assert_eq!(top, Some(LAYERS as i16));
+    let top = mesh
+        .vertices
+        .iter()
+        .map(|v| v.position()[1])
+        .fold(f32::MIN, f32::max);
+    assert_eq!(top, LAYERS as f32);
 }

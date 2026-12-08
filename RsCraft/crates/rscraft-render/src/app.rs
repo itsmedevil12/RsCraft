@@ -2,29 +2,35 @@
 //!
 //! Everything here is glue: it owns a window, turns keys and touches into
 //! movement input, steps the [`Player`] on a fixed 20 TPS clock, interpolates
-//! the camera between ticks for smooth rendering, and draws. A fly toggle
-//! (the `F` key, or the on-screen Fly button) keeps the old free camera around
-//! for debugging.
+//! the camera between ticks, traces a targeting ray, and draws. A fly toggle
+//! (the `F` key, or the on-screen Fly button) keeps a free camera for debugging.
 //!
-//! The split of responsibilities mirrors vanilla: the physics owns position and
-//! collision, the camera owns only yaw/pitch and the eye. Movement input goes to
-//! the physics while walking; while flying it goes straight to the camera.
+//! Block editing lives here because it is the join point of everything: it takes
+//! the camera's targeting ray, edits the world, and asks [`ChunkMeshes`] to
+//! re-mesh only the chunks the edit touched.
 
 use crate::backend::{FrameView, RenderBackend};
 use crate::camera::{FlyCamera, FlyInput};
-use crate::collision::WorldCollision;
+use crate::chunkmeshes::{ChunkMeshes, affected_chunks};
+use crate::collision::{WorldCollision, block_collision_boxes};
 use crate::gpu::WgpuBackend;
-use crate::mesh::mesh_world;
-use crate::touch::{TouchInput, TouchLayout};
+use crate::mesh::Mesh;
+use crate::shapes::{self, ID_SLAB, ID_STAIRS};
+use crate::targeting::{self, REACH_CREATIVE, REACH_SURVIVAL};
+use crate::touch::{TouchInput, TouchLayout, draw_hotbar};
 use crate::ui::Overlay;
-use glam::Vec3;
+use glam::{Mat4, Vec3, Vec4};
 use rscraft_physics::{Input as MoveInput, Player};
-use rscraft_world::World as VoxelWorld;
 use rscraft_world::flat::flat_world;
+use rscraft_world::world::{ChunkPos, local};
+use rscraft_world::{Block, CHUNK_HEIGHT};
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::{DeviceEvent, DeviceId, ElementState, KeyEvent, TouchPhase, WindowEvent};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, TouchPhase,
+    WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
@@ -35,27 +41,34 @@ const FLAT_RADIUS: i32 = 3;
 /// Radians of look per pixel of mouse motion.
 const SENSITIVITY: f32 = 0.0025;
 
-/// Radians of look per pixel of finger drag. A drag has far fewer pixels than
-/// a mouse slide, so it is turned up.
+/// Radians of look per pixel of finger drag.
 const TOUCH_SENSITIVITY: f32 = 0.006;
 
-/// A long stall (a breakpoint, a window drag, the app being backgrounded) must
-/// not teleport the camera.
+/// A long stall must not teleport the camera.
 const MAX_DT: f32 = 0.1;
 
 /// Physics runs at exactly 20 ticks per second, like Java Edition.
 const TICK_DT: f32 = 1.0 / 20.0;
 
-/// Never simulate more than this many ticks in one frame, so a huge stall
-/// cannot spiral.
+/// Never simulate more than this many ticks in one frame.
 const MAX_SUBSTEPS: u32 = 5;
 
-/// Player eye height above the feet, in blocks (1.8's `EntityPlayerSP`).
+/// Player eye height above the feet (1.8's `EntityPlayerSP`).
 const EYE_HEIGHT: f64 = 1.62;
 
-/// Where the player starts: on the flat surface, near the south rim looking
-/// north across it. The flat world's grass top is at y = 6.
+/// Where the player starts, on the flat surface near the south rim.
 const SPAWN: (f64, f64, f64) = (7.5, 6.0, 40.5);
+
+/// The five hotbar blocks, in slot order.
+fn hotbar_blocks() -> [Block; 5] {
+    [
+        Block::STONE,
+        Block::DIRT,
+        Block::GRASS,
+        Block::new(ID_SLAB, 0),
+        Block::new(ID_STAIRS, 0),
+    ]
+}
 
 /// Runs the frame loop on a desktop.
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -76,16 +89,14 @@ pub fn run_android(
 }
 
 fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn std::error::Error>> {
-    // Poll, not Wait: the camera moves every frame, so there is always a frame
-    // worth drawing.
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App::default();
     event_loop.run_app(&mut app)?;
     Ok(())
 }
 
-/// The keys the frame loop reads. Their meaning depends on the fly toggle:
-/// Space/Ctrl/Shift are jump/sneak/sprint on foot and up/down/boost in the air.
+/// The keys the frame loop reads. Space/Ctrl/Shift are jump/sneak/sprint on foot
+/// and up/down/boost in the air.
 #[derive(Default, Clone, Copy)]
 struct Keys {
     forward: bool,
@@ -106,7 +117,6 @@ impl Keys {
         axis(self.right, self.left)
     }
 
-    /// The fly camera input these keys stand for.
     fn fly(self) -> FlyInput {
         FlyInput {
             forward: self.forward_axis(),
@@ -116,7 +126,6 @@ impl Keys {
         }
     }
 
-    /// Sets the key, returning what it maps to, or `None`.
     fn set(&mut self, code: KeyCode, down: bool) -> Option<()> {
         match code {
             KeyCode::KeyW => self.forward = down,
@@ -137,9 +146,6 @@ fn axis(positive: bool, negative: bool) -> f32 {
 }
 
 /// The physics yaw (degrees) that makes "forward" point where the camera looks.
-///
-/// The camera's yaw is 0 toward -Z and grows counter-clockwise; Java's yaw is 0
-/// toward +Z and grows clockwise. The two are related by `java = π − camera`.
 fn mc_yaw_degrees(camera_yaw: f32) -> f32 {
     (std::f32::consts::PI - camera_yaw).to_degrees()
 }
@@ -148,25 +154,32 @@ struct State {
     window: Arc<Window>,
     backend: WgpuBackend,
     camera: FlyCamera,
-    world: VoxelWorld,
+    world: rscraft_world::World,
     player: Player,
+    meshes: ChunkMeshes,
     flying: bool,
     keys: Keys,
     touch: TouchInput,
-    /// Touch controls hit-test and draw in physical window pixels.
     layout: TouchLayout,
-    /// Rebuilt each frame; reused so the controls cost no allocation.
     overlay: Overlay,
+    /// The hotbar block selected for placing, 0..5.
+    selected: usize,
+    /// Queued desktop mouse actions, consumed on the next frame.
+    pending_break: bool,
+    pending_place: bool,
     last: Instant,
     grabbed: bool,
-    /// Fractional ticks left over from the last frame.
     accumulator: f32,
-    /// Last frame's Fly-button state, to detect the press edge.
     prev_fly_button: bool,
+    prev_break_button: bool,
+    prev_place_button: bool,
+    /// Smoothed frames per second, for the counter.
+    fps: f32,
+    fps_log_timer: f32,
 }
 
 impl State {
-    /// The eye position for the current (interpolated) player state.
+    /// The interpolated eye position.
     fn eye(&self, alpha: f32) -> Vec3 {
         let prev = self.player.prev_pos;
         let cur = self.player.pos;
@@ -177,13 +190,76 @@ impl State {
         Vec3::new(x as f32, (y + EYE_HEIGHT) as f32, z as f32)
     }
 
-    /// Toggles the fly camera, snapping the camera to the player's eye so the
-    /// switch never teleports the view. The player keeps its own position.
     fn toggle_fly(&mut self) {
         self.flying = !self.flying;
         self.camera.pos = self.eye(0.0);
         self.accumulator = 0.0;
         log::info!("fly {}", if self.flying { "on" } else { "off" });
+    }
+
+    /// Re-meshes the chunks an edit at `(x, z)` affects and re-uploads the mesh.
+    fn remesh_after_edit(&mut self, x: i32, z: i32) {
+        let dirty = affected_chunks(x, z);
+        self.meshes.remesh(&self.world, &dirty);
+        let combined: Mesh = self.meshes.combined();
+        if let Err(e) = self.backend.set_mesh(&combined) {
+            log::error!("set_mesh: {e}");
+        }
+    }
+
+    fn set_block(&mut self, x: i32, y: i32, z: i32, block: Block) {
+        if y < 0 || y >= CHUNK_HEIGHT as i32 {
+            return;
+        }
+        let pos = ChunkPos::of(x, z);
+        if let Some(chunk) = self.world.chunk_mut(pos) {
+            chunk.set(local(x), y as usize, local(z), block);
+            self.remesh_after_edit(x, z);
+        }
+    }
+
+    /// The block the targeting ray currently points at.
+    fn target(&self) -> Option<targeting::BlockHit> {
+        let reach = if self.flying {
+            REACH_CREATIVE
+        } else {
+            REACH_SURVIVAL
+        };
+        targeting::raycast(&self.world, self.camera.pos, self.camera.forward(), reach)
+    }
+
+    fn break_target(&mut self) {
+        if let Some(hit) = self.target() {
+            self.set_block(hit.x, hit.y, hit.z, Block::AIR);
+        }
+    }
+
+    fn place_target(&mut self) {
+        let Some(hit) = self.target() else {
+            return;
+        };
+        let (ax, ay, az) = hit.adjacent();
+        if ay < 0 || ay >= CHUNK_HEIGHT as i32 {
+            return;
+        }
+        if !self.world.get(ax, ay, az).is_air() {
+            return;
+        }
+        let block = hotbar_blocks()[self.selected];
+        // Do not place a block inside the player.
+        let player_box = self.player.bounding_box();
+        for b in block_collision_boxes(block, ax, ay, az) {
+            if b.intersects(&player_box) {
+                return;
+            }
+        }
+        self.set_block(ax, ay, az, block);
+    }
+
+    fn select_slot(&mut self, slot: usize) {
+        if slot < 5 {
+            self.selected = slot;
+        }
     }
 }
 
@@ -208,9 +284,6 @@ impl ApplicationHandler for App {
                 return;
             }
         };
-        // wgpu startup runs inside `catch_unwind`: on Android a panic that
-        // reached the framework would abort the process with nothing in
-        // logcat, which is indistinguishable from "it closed instantly".
         let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             WgpuBackend::new(window.clone(), event_loop.owned_display_handle())
         }));
@@ -229,7 +302,8 @@ impl ApplicationHandler for App {
         };
 
         let world = flat_world(FLAT_RADIUS);
-        let mesh = mesh_world(&world);
+        let meshes = ChunkMeshes::build(&world);
+        let mesh = meshes.combined();
         log::info!(
             "{} chunk(s), {} faces, {} vertices, {} indices, {} KiB of vertex data",
             world.len(),
@@ -247,8 +321,6 @@ impl ApplicationHandler for App {
         let (width, height) = backend.size();
         let _ = backend.resize(width, height);
 
-        // Pointer lock is what makes mouse look usable. A phone has no cursor,
-        // so only try it where it means something.
         let grabbed = !cfg!(target_os = "android")
             && window
                 .set_cursor_grab(CursorGrabMode::Locked)
@@ -269,17 +341,24 @@ impl ApplicationHandler for App {
             camera,
             world,
             player,
+            meshes,
             flying: false,
             keys: Keys::default(),
             touch: TouchInput::default(),
             layout: TouchLayout::new(width as f32, height as f32),
             overlay: Overlay::new(),
+            selected: 0,
+            pending_break: false,
+            pending_place: false,
             last: Instant::now(),
             grabbed,
             accumulator: 0.0,
             prev_fly_button: false,
+            prev_break_button: false,
+            prev_place_button: false,
+            fps: 60.0,
+            fps_log_timer: 0.0,
         };
-        // One physics tick so the player is grounded before the first frame.
         state.player.yaw = mc_yaw_degrees(state.camera.yaw);
         {
             let ctx = WorldCollision::new(&state.world);
@@ -291,9 +370,9 @@ impl ApplicationHandler for App {
             "backend {} at {width}x{height}, input {}, pointer lock {}",
             state.backend.name(),
             if cfg!(target_os = "android") {
-                "touch (left stick, right look, jump/sprint/sneak/fly buttons)"
+                "touch (stick, look, jump/sprint/sneak/fly/break/place, hotbar)"
             } else {
-                "keyboard + mouse (F toggles fly)"
+                "keyboard + mouse (F fly, 1-5/scroll hotbar, LMB break, RMB place)"
             },
             if grabbed { "on" } else { "off" }
         );
@@ -341,14 +420,50 @@ impl ApplicationHandler for App {
                     }
                     return;
                 }
+                if key_state == ElementState::Pressed {
+                    match code {
+                        KeyCode::Digit1 => state.select_slot(0),
+                        KeyCode::Digit2 => state.select_slot(1),
+                        KeyCode::Digit3 => state.select_slot(2),
+                        KeyCode::Digit4 => state.select_slot(3),
+                        KeyCode::Digit5 => state.select_slot(4),
+                        _ => {}
+                    }
+                }
                 state.keys.set(code, key_state == ElementState::Pressed);
             }
-            // Touch. `width` is the touch surface in physical pixels, which is
-            // what `location` is in too.
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button,
+                ..
+            } => match button {
+                MouseButton::Left => state.pending_break = true,
+                MouseButton::Right => state.pending_place = true,
+                _ => {}
+            },
+            WindowEvent::MouseWheel { delta, .. } => {
+                let step = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y.signum() as i32,
+                    MouseScrollDelta::PixelDelta(p) => p.y.signum() as i32,
+                };
+                if step != 0 {
+                    let cur = state.selected as i32;
+                    let next = (cur - step).rem_euclid(5);
+                    state.select_slot(next as usize);
+                }
+            }
             WindowEvent::Touch(touch) => {
                 let pos = (touch.location.x, touch.location.y);
                 match touch.phase {
-                    TouchPhase::Started => state.touch.down(touch.id, pos, &state.layout),
+                    TouchPhase::Started => {
+                        // A tap on the hotbar selects a slot; anything else goes
+                        // to the stick / look / button logic.
+                        if let Some(slot) = state.layout.hotbar_at(pos) {
+                            state.select_slot(slot);
+                        } else {
+                            state.touch.down(touch.id, pos, &state.layout);
+                        }
+                    }
                     TouchPhase::Moved => {
                         if let Some((dx, dy)) = state.touch.moved(touch.id, pos, TOUCH_SENSITIVITY)
                         {
@@ -363,24 +478,44 @@ impl ApplicationHandler for App {
                 let now = Instant::now();
                 let frame_dt = (now - state.last).as_secs_f32().min(MAX_DT);
                 state.last = now;
+                if frame_dt > 0.0 {
+                    let inst = 1.0 / frame_dt;
+                    state.fps += (inst - state.fps) * 0.1;
+                }
+                state.fps_log_timer += frame_dt;
+                if state.fps_log_timer >= 2.0 {
+                    state.fps_log_timer = 0.0;
+                    log::info!("fps {:.0}", state.fps);
+                }
 
                 let (width, height) = state.backend.size();
                 state.layout = TouchLayout::new(width as f32, height as f32);
 
-                // Fly toggle from the on-screen button (rising edge only).
+                // Rising edges: fly, break and place buttons.
                 let fly_button = state.touch.fly();
                 if fly_button && !state.prev_fly_button {
                     state.toggle_fly();
                 }
                 state.prev_fly_button = fly_button;
+                let break_button = state.touch.break_block() || state.pending_break;
+                if break_button && !state.prev_break_button {
+                    state.break_target();
+                }
+                state.prev_break_button = state.touch.break_block();
+                state.pending_break = false;
+                let place_button = state.touch.place_block() || state.pending_place;
+                if place_button && !state.prev_place_button {
+                    state.place_target();
+                }
+                state.prev_place_button = state.touch.place_block();
+                state.pending_place = false;
 
-                // Movement input: the keyboard wins where it is used.
+                // Movement.
                 let (mut forward, mut strafe) =
                     (state.keys.forward_axis(), state.keys.strafe_axis());
                 if forward == 0.0 && strafe == 0.0 {
                     (forward, strafe) = state.touch.movement(&state.layout);
                 }
-
                 if state.flying {
                     let input = state.keys.fly();
                     let input = FlyInput {
@@ -398,7 +533,6 @@ impl ApplicationHandler for App {
                         sprint: state.keys.shift || state.touch.sprint(),
                     };
                     state.player.yaw = mc_yaw_degrees(state.camera.yaw);
-
                     state.accumulator += frame_dt;
                     let mut steps = 0;
                     while state.accumulator >= TICK_DT && steps < MAX_SUBSTEPS {
@@ -408,18 +542,41 @@ impl ApplicationHandler for App {
                         steps += 1;
                     }
                     if steps == MAX_SUBSTEPS {
-                        // Drop the backlog; do not try to catch up forever.
                         state.accumulator = state.accumulator.min(TICK_DT);
                     }
                     let alpha = (state.accumulator / TICK_DT).clamp(0.0, 1.0);
                     state.camera.pos = state.eye(alpha);
                 }
 
+                // UI: controls, hotbar, targeting outline, FPS.
                 state.overlay.clear();
                 state.layout.overlay(&state.touch, &mut state.overlay);
 
+                let blocks = hotbar_blocks();
+                let swatches: [[u8; 4]; 5] = std::array::from_fn(|i| {
+                    crate::palette::face_color(blocks[i], crate::mesh::Face::PosY)
+                });
+                draw_hotbar(&mut state.overlay, &state.layout, state.selected, &swatches);
+
                 let aspect = width as f32 / height.max(1) as f32;
-                let view = FrameView::new(state.camera.view_proj(aspect), state.camera.pos);
+                let view_proj = state.camera.view_proj(aspect);
+                let target = state.target();
+                if let Some(hit) = target {
+                    let block = state.world.get(hit.x, hit.y, hit.z);
+                    draw_outline(
+                        &mut state.overlay,
+                        (width as f32, height as f32),
+                        view_proj,
+                        block,
+                        hit.x,
+                        hit.y,
+                        hit.z,
+                    );
+                }
+
+                draw_fps(&mut state.overlay, (width as f32, height as f32), state.fps);
+
+                let view = FrameView::new(view_proj, state.camera.pos);
                 if let Err(e) = state.backend.render(&view, &state.overlay) {
                     log::error!("render: {e}");
                 }
@@ -442,19 +599,17 @@ impl ApplicationHandler for App {
     }
 
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
-        // A backgrounded app must not keep a finger down.
         if let Some(state) = self.state.as_mut() {
             state.touch.cancel();
             state.keys = Keys::default();
             state.prev_fly_button = false;
+            state.prev_break_button = false;
+            state.prev_place_button = false;
         }
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
         if let Some(state) = self.state.as_mut() {
-            // Android hands out a transient size at `resumed`. Rather than
-            // trust that a Resized event arrives for the real one, the surface
-            // is kept in step with the window here; it is two integers.
             let size = state.window.inner_size();
             if (size.width, size.height) != state.backend.size() {
                 if let Err(e) = state.backend.resize(size.width, size.height) {
@@ -466,6 +621,69 @@ impl ApplicationHandler for App {
     }
 }
 
+/// Draws the wireframe outline of the targeted block's shape boxes, projecting
+/// world corners to NDC with `view_proj`.
+fn draw_outline(
+    out: &mut Overlay,
+    screen: (f32, f32),
+    view_proj: Mat4,
+    block: Block,
+    x: i32,
+    y: i32,
+    z: i32,
+) {
+    let (boxes, n) = shapes::world_boxes(block, x, y, z);
+    let thickness = 4.0 * 2.0 / screen.0.min(screen.1).max(1.0);
+    let color = [0, 0, 0, 210];
+    for b in &boxes[..n] {
+        let mut ndc = [[0.0f32; 2]; 8];
+        let mut visible = true;
+        for (i, slot) in ndc.iter_mut().enumerate() {
+            let bx = i & 1;
+            let by = (i >> 1) & 1;
+            let bz = (i >> 2) & 1;
+            let px = if bx == 1 { b[3] } else { b[0] };
+            let py = if by == 1 { b[4] } else { b[1] };
+            let pz = if bz == 1 { b[5] } else { b[2] };
+            let clip = view_proj * Vec4::new(px as f32, py as f32, pz as f32, 1.0);
+            if clip.w <= 1e-4 {
+                visible = false;
+                break;
+            }
+            *slot = [clip.x / clip.w, clip.y / clip.w];
+        }
+        if !visible {
+            continue;
+        }
+        // The 12 edges: connect the corners that differ in one bit.
+        for i in 0..8usize {
+            for bit in [1usize, 2, 4] {
+                let j = i ^ bit;
+                if j > i {
+                    out.line_ndc(ndc[i], ndc[j], thickness, color);
+                }
+            }
+        }
+    }
+}
+
+/// Draws the FPS number in the top-left with a translucent backdrop.
+fn draw_fps(out: &mut Overlay, screen: (f32, f32), fps: f32) {
+    let h = (screen.1 * 0.035).clamp(16.0, 44.0);
+    let x = 12.0;
+    let y = 12.0;
+    // Backdrop sized generously for up to three digits.
+    out.rect(
+        screen,
+        x - 6.0,
+        y - 6.0,
+        x + h * 3.1,
+        y + h + 6.0,
+        [0, 0, 0, 90],
+    );
+    out.number(screen, x, y, h, fps.max(0.0) as u32, [235, 240, 255, 235]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,9 +691,7 @@ mod tests {
 
     #[test]
     fn the_physics_yaw_faces_where_the_camera_looks() {
-        // Camera yaw 0 looks toward -Z; Java yaw 180 does too.
         assert!((mc_yaw_degrees(0.0) - 180.0).abs() < 1e-4);
-        // Camera yaw +90° looks toward -X; Java yaw 90 does too.
         let yaw = mc_yaw_degrees(std::f32::consts::FRAC_PI_2);
         assert!((yaw - 90.0).abs() < 1e-3, "{yaw}");
     }
