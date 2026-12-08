@@ -742,6 +742,145 @@ impl Edge {
     }
 }
 
+/// 1.8's `GenLayerRiverInit`: gives each land cell a large random value that the
+/// river layers then erode down to river channels.
+///
+/// The draw only happens on land, so the value is `0` over ocean regardless.
+pub struct RiverInit {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl RiverInit {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+}
+
+impl LayerSource for RiverInit {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent = self.parent.get_ints(x, z, width, height);
+        let mut out = vec![0i32; (width * height) as usize];
+        for row in 0..height {
+            for column in 0..width {
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                let index = (column + row * width) as usize;
+                out[index] = if parent[index] > 0 {
+                    self.layer.next_int(299_999) + 2
+                } else {
+                    0
+                };
+            }
+        }
+        out
+    }
+}
+
+/// 1.8's `GenLayerRareBiome`: a 1-in-57 chance of turning plains into sunflower
+/// plains (id + 128).
+pub struct RareBiome {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl RareBiome {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+}
+
+impl LayerSource for RareBiome {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+        for row in 0..height {
+            for column in 0..width {
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                let value = parent[(column + 1 + (row + 1) * parent_width) as usize];
+                // The draw happens for every cell, not only plains.
+                let roll = self.layer.next_int(57);
+                let index = (column + row * width) as usize;
+                out[index] = if roll == 0 && value == 1 { 129 } else { value };
+            }
+        }
+        out
+    }
+}
+
+/// 1.8's `GenLayerSmooth`: removes single-cell noise by averaging neighbours.
+///
+/// The random tie-break only runs when both axes disagree, so a grid of smooth
+/// regions draws nothing.
+pub struct Smooth {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl Smooth {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+}
+
+impl LayerSource for Smooth {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+        for row in 0..height {
+            for column in 0..width {
+                let west = parent[(column + (row + 1) * parent_width) as usize];
+                let east = parent[(column + 2 + (row + 1) * parent_width) as usize];
+                let north = parent[(column + 1 + row * parent_width) as usize];
+                let south = parent[(column + 1 + (row + 2) * parent_width) as usize];
+                let mut centre = parent[(column + 1 + (row + 1) * parent_width) as usize];
+
+                if west == east && north == south {
+                    self.layer
+                        .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                    centre = if self.layer.next_int(2) == 0 { west } else { north };
+                } else {
+                    if west == east {
+                        centre = west;
+                    }
+                    if north == south {
+                        centre = north;
+                    }
+                }
+                out[(column + row * width) as usize] = centre;
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -9,7 +9,7 @@
 
 use rscraft_worldgen::layer::{
     AddIsland, AddMushroomIsland, AddSnow, DeepOcean, Edge, EdgeMode, Island, LayerSource,
-    RemoveTooMuchOcean, Zoom,
+    RemoveTooMuchOcean, RiverInit, Zoom,
 };
 
 /// Builds the stack up to `stage`, mirroring `GenLayer.func_180781_a`.
@@ -66,6 +66,12 @@ fn build(stage: u8) -> Box<dyn LayerSource> {
     if stage >= 18 {
         layer = Box::new(DeepOcean::new(4, layer));
     }
+    // `GenLayerZoom.func_75915_a(1000, parent, 0)` applies zero zooms, so the
+    // stage is the identity: layer 18's output feeds RiverInit directly.
+
+    if stage >= 20 {
+        layer = Box::new(RiverInit::new(100, layer));
+    }
     layer
 }
 
@@ -92,7 +98,7 @@ fn main() {
     };
 
     let mut cases: Vec<(String, Vec<i32>, Vec<i32>)> = Vec::new();
-    for stage in 2u8..=18 {
+    for stage in 2u8..=20 {
         cases.push((
             format!("S{stage}"),
             expected(&text, &format!("S{stage}")),
@@ -100,14 +106,14 @@ fn main() {
         ));
     }
     cases.push((
-        "S18_NEG".to_string(),
-        expected(&text, "S18_NEG"),
-        run(18, -20, -12),
+        "S20_NEG".to_string(),
+        expected(&text, "S20_NEG"),
+        run(20, -20, -12),
     ));
     cases.push((
-        "S18_ODD".to_string(),
-        expected(&text, "S18_ODD"),
-        run(18, 3, 5),
+        "S20_ODD".to_string(),
+        expected(&text, "S20_ODD"),
+        run(20, 3, 5),
     ));
 
     let mut total = 0usize;
