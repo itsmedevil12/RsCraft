@@ -8,6 +8,7 @@ members = [
     "crates/rscraft-assets",
     "crates/rscraft-items",
     "crates/rscraft-protocol",
+    "crates/rscraft-save",
 ]
 
 [workspace.package]

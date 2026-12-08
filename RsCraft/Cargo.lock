@@ -1709,6 +1709,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rscraft-save"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+]
+
+[[package]]
 name = "rscraft-world"
 version = "0.1.0"
 
