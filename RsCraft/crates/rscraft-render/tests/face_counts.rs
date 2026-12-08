@@ -157,12 +157,12 @@ fn every_face_becomes_four_vertices_and_two_triangles() {
 }
 
 #[test]
-fn vertices_are_sixteen_bytes_of_geometry() {
+fn vertices_are_twenty_four_bytes_of_geometry() {
     let mesh = mesh_world(&flat_world(1));
-    assert_eq!(std::mem::size_of::<Vertex>(), 16);
-    assert_eq!(Vertex::SIZE, 16);
+    assert_eq!(std::mem::size_of::<Vertex>(), 24);
+    assert_eq!(Vertex::SIZE, 24);
     let bytes = mesh.vertices.len() * Vertex::SIZE;
-    assert_eq!(bytes, mesh.faces * 4 * 16);
+    assert_eq!(bytes, mesh.faces * 4 * 24);
     // A 3x3 flat world is a few hundred KiB of vertices, not megabytes.
     assert!(bytes < 512 * 1024, "{bytes} bytes");
 }

@@ -21,6 +21,7 @@ pub mod mesh;
 pub mod palette;
 pub mod shapes;
 pub mod targeting;
+pub mod textures;
 pub mod touch;
 pub mod ui;
 
@@ -28,14 +29,17 @@ pub mod ui;
 pub mod app;
 #[cfg(feature = "gpu")]
 pub mod gpu;
+#[cfg(feature = "gpu")]
+pub mod loader;
 
 pub use backend::{FrameView, NullBackend, RenderBackend};
 pub use camera::{FlyCamera, FlyInput};
 pub use chunkmeshes::{ChunkMeshes, affected_chunks};
 pub use collision::{WorldCollision, block_collision_box, block_collision_boxes};
-pub use mesh::{Mesh, Vertex, mesh_world};
+pub use mesh::{Mesh, Vertex, mesh_world, mesh_world_with};
 pub use shapes::{BlockShape, ID_SLAB, ID_STAIRS};
 pub use targeting::{BlockHit, REACH_CREATIVE, REACH_SURVIVAL, raycast};
+pub use textures::Textures;
 pub use touch::{TouchInput, TouchLayout};
 pub use ui::{Overlay, UiVertex};
 

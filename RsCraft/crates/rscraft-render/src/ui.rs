@@ -97,6 +97,7 @@ impl Overlay {
     }
 
     /// An annulus between `inner` and `outer` pixels, centred on `(cx, cy)`.
+    #[allow(clippy::too_many_arguments)]
     pub fn ring(
         &mut self,
         size: (f32, f32),
@@ -123,6 +124,7 @@ impl Overlay {
 
     /// Four short ticks in the cardinal directions, used to suggest a direction
     /// pad without drawing one.
+    #[allow(clippy::too_many_arguments)]
     pub fn cross_ticks(
         &mut self,
         size: (f32, f32),

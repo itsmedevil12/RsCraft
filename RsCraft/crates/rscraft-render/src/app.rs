@@ -14,9 +14,11 @@ use crate::camera::{FlyCamera, FlyInput};
 use crate::chunkmeshes::{ChunkMeshes, affected_chunks};
 use crate::collision::{WorldCollision, block_collision_boxes};
 use crate::gpu::WgpuBackend;
+use crate::loader::{Loader, Stage};
 use crate::mesh::Mesh;
 use crate::shapes::{self, ID_SLAB, ID_STAIRS};
 use crate::targeting::{self, REACH_CREATIVE, REACH_SURVIVAL};
+use crate::textures::Textures;
 use crate::touch::{TouchInput, TouchLayout, draw_hotbar};
 use crate::ui::Overlay;
 use glam::{Mat4, Vec3, Vec4};
@@ -24,6 +26,7 @@ use rscraft_physics::{Input as MoveInput, Player};
 use rscraft_world::flat::flat_world;
 use rscraft_world::world::{ChunkPos, local};
 use rscraft_world::{Block, CHUNK_HEIGHT};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
@@ -73,7 +76,8 @@ fn hotbar_blocks() -> [Block; 5] {
 /// Runs the frame loop on a desktop.
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     crate::init_logging();
-    run_with_event_loop(EventLoop::builder().build()?)
+    let cache = rscraft_assets::default_cache_dir();
+    run_with_event_loop(EventLoop::builder().build()?, cache)
 }
 
 /// Runs the frame loop on Android, associating the activity with the event loop.
@@ -83,14 +87,26 @@ pub fn run_android(
 ) -> Result<(), Box<dyn std::error::Error>> {
     use winit::platform::android::EventLoopBuilderExtAndroid;
     crate::init_logging();
+    // The jar goes into this app's private storage, never into the APK.
+    let cache = app
+        .internal_data_path()
+        .unwrap_or_else(|| std::env::temp_dir())
+        .join("mc-cache");
+    log::info!("asset cache: {}", cache.display());
     let mut builder = EventLoop::builder();
     builder.with_android_app(app);
-    run_with_event_loop(builder.build()?)
+    run_with_event_loop(builder.build()?, cache)
 }
 
-fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn std::error::Error>> {
+fn run_with_event_loop(
+    event_loop: EventLoop<()>,
+    cache_root: PathBuf,
+) -> Result<(), Box<dyn std::error::Error>> {
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut app = App::default();
+    let mut app = App {
+        state: None,
+        cache_root,
+    };
     event_loop.run_app(&mut app)?;
     Ok(())
 }
@@ -176,6 +192,16 @@ struct State {
     /// Smoothed frames per second, for the counter.
     fps: f32,
     fps_log_timer: f32,
+    /// Textures once the client jar has been baked; `None` means flat colours.
+    textures: Option<Textures>,
+    /// The background jar load, while it runs.
+    loader: Option<Loader>,
+    /// Latest loader stage, mirrored for the progress screen.
+    load_stage: Stage,
+    /// Why textures are unavailable, when the load failed.
+    load_error: Option<String>,
+    /// Seconds since startup, for the progress spinner.
+    spinner: f32,
 }
 
 impl State {
@@ -200,7 +226,8 @@ impl State {
     /// Re-meshes the chunks an edit at `(x, z)` affects and re-uploads the mesh.
     fn remesh_after_edit(&mut self, x: i32, z: i32) {
         let dirty = affected_chunks(x, z);
-        self.meshes.remesh(&self.world, &dirty);
+        self.meshes
+            .remesh_with(&self.world, &dirty, self.textures.as_ref());
         let combined: Mesh = self.meshes.combined();
         if let Err(e) = self.backend.set_mesh(&combined) {
             log::error!("set_mesh: {e}");
@@ -266,6 +293,8 @@ impl State {
 #[derive(Default)]
 pub struct App {
     state: Option<State>,
+    /// Where the client jar is cached (desktop workspace cache or Android app dir).
+    cache_root: PathBuf,
 }
 
 impl ApplicationHandler for App {
@@ -358,6 +387,11 @@ impl ApplicationHandler for App {
             prev_place_button: false,
             fps: 60.0,
             fps_log_timer: 0.0,
+            textures: None,
+            loader: Some(Loader::start(self.cache_root.clone())),
+            load_stage: Stage::Preparing,
+            load_error: None,
+            spinner: 0.0,
         };
         state.player.yaw = mc_yaw_degrees(state.camera.yaw);
         {
@@ -375,6 +409,10 @@ impl ApplicationHandler for App {
                 "keyboard + mouse (F fly, 1-5/scroll hotbar, LMB break, RMB place)"
             },
             if grabbed { "on" } else { "off" }
+        );
+        log::info!(
+            "asset cache {} (textures load in the background)",
+            self.cache_root.display()
         );
 
         self.state = Some(state);
@@ -490,6 +528,45 @@ impl ApplicationHandler for App {
 
                 let (width, height) = state.backend.size();
                 state.layout = TouchLayout::new(width as f32, height as f32);
+                state.spinner += frame_dt;
+
+                // Finish the background asset load if it is done. The atlas is
+                // uploaded and the world re-meshed once, then the loader is
+                // dropped.
+                let finished = state.loader.as_ref().and_then(|loader| loader.poll());
+                if let Some(loader) = state.loader.as_ref() {
+                    state.load_stage = loader.stage();
+                }
+                if let Some(result) = finished {
+                    match result {
+                        Ok(textures) => {
+                            log::info!(
+                                "textures: {}x{} atlas, slabs and stairs included",
+                                textures.width(),
+                                textures.height()
+                            );
+                            if let Err(e) = state.backend.set_atlas(
+                                textures.width(),
+                                textures.height(),
+                                textures.pixels(),
+                            ) {
+                                log::error!("set_atlas: {e}");
+                            }
+                            state.textures = Some(textures);
+                            state.meshes =
+                                ChunkMeshes::build_with(&state.world, state.textures.as_ref());
+                            let combined = state.meshes.combined();
+                            if let Err(e) = state.backend.set_mesh(&combined) {
+                                log::error!("set_mesh: {e}");
+                            }
+                        }
+                        Err(e) => {
+                            log::warn!("textures unavailable, using flat colours: {e}");
+                            state.load_error = Some(e);
+                        }
+                    }
+                    state.loader = None;
+                }
 
                 // Rising edges: fly, break and place buttons.
                 let fly_button = state.touch.fly();
@@ -575,6 +652,17 @@ impl ApplicationHandler for App {
                 }
 
                 draw_fps(&mut state.overlay, (width as f32, height as f32), state.fps);
+
+                // A first-run download (Android) or a cold bake shows a progress
+                // screen over everything until the textures are ready.
+                if state.loader.is_some() {
+                    draw_progress(
+                        &mut state.overlay,
+                        (width as f32, height as f32),
+                        &state.load_stage,
+                        state.spinner,
+                    );
+                }
 
                 let view = FrameView::new(view_proj, state.camera.pos);
                 if let Err(e) = state.backend.render(&view, &state.overlay) {
@@ -682,6 +770,87 @@ fn draw_fps(out: &mut Overlay, screen: (f32, f32), fps: f32) {
         [0, 0, 0, 90],
     );
     out.number(screen, x, y, h, fps.max(0.0) as u32, [235, 240, 255, 235]);
+}
+
+/// Draws the texture-loading progress screen: a dim backdrop, an accent bar, a
+/// progress bar and the percentage as seven-segment digits (there is no font).
+///
+/// Android shows this on first run while the client jar streams into app
+/// storage; any platform shows it while the atlas bakes.
+fn draw_progress(out: &mut Overlay, screen: (f32, f32), stage: &Stage, seconds: f32) {
+    let (w, h) = screen;
+    out.rect(screen, 0.0, 0.0, w, h, [10, 12, 18, 235]);
+
+    // Accent bar standing in for a title.
+    let accent_w = (w * 0.10).max(40.0);
+    let accent_h = (h * 0.008).max(3.0);
+    out.rect(
+        screen,
+        (w - accent_w) * 0.5,
+        h * 0.40,
+        (w + accent_w) * 0.5,
+        h * 0.40 + accent_h,
+        [110, 200, 130, 230],
+    );
+
+    let bar_w = (w * 0.56).max(120.0);
+    let bar_h = (h * 0.020).max(6.0);
+    let bx = (w - bar_w) * 0.5;
+    let by = h * 0.56;
+    out.rect(
+        screen,
+        bx - 3.0,
+        by - 3.0,
+        bx + bar_w + 3.0,
+        by + bar_h + 3.0,
+        [255, 255, 255, 40],
+    );
+    let fraction = stage.fraction();
+    if fraction > 0.0 {
+        out.rect(
+            screen,
+            bx,
+            by,
+            bx + bar_w * fraction,
+            by + bar_h,
+            [110, 200, 130, 255],
+        );
+    }
+
+    // Percentage above the bar.
+    let digits_h = (h * 0.055).max(14.0);
+    let percent = (fraction * 100.0).round().clamp(0.0, 100.0) as u32;
+    out.number(
+        screen,
+        w * 0.5 - digits_h * 0.75,
+        by - digits_h - h * 0.02,
+        digits_h,
+        percent,
+        [235, 240, 255, 235],
+    );
+
+    // Eight squares orbiting while there is work left.
+    if !matches!(stage, Stage::Ready) {
+        let cx = w * 0.5;
+        let cy = by + bar_h + h * 0.08;
+        let radius = (h * 0.045).max(10.0);
+        let size = (h * 0.008).max(2.0);
+        let angle = seconds * 2.4;
+        for i in 0..8 {
+            let a = angle + i as f32 / 8.0 * std::f32::consts::TAU;
+            let x = cx + a.cos() * radius;
+            let y = cy + a.sin() * radius * 0.6;
+            let alpha = (60 + i * 24).min(255) as u8;
+            out.rect(
+                screen,
+                x - size,
+                y - size,
+                x + size,
+                y + size,
+                [180, 195, 215, alpha],
+            );
+        }
+    }
 }
 
 #[cfg(test)]

@@ -237,8 +237,25 @@ pub fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Download progress, in bytes.
+///
+/// `total` is the size the version JSON publishes; some servers report 0 when
+/// the size is unknown. Callers can use it to draw a progress bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    /// Bytes downloaded so far.
+    pub downloaded: u64,
+    /// Expected total size, or 0 when unknown.
+    pub total: u64,
+}
+
 /// Stream a URL into `dest`, hashing as it goes. Returns the file's SHA1.
-fn download_to(url: &str, dest: &Path) -> Result<String> {
+fn download_to(
+    url: &str,
+    dest: &Path,
+    total: u64,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<String> {
     let response = agent()
         .get(url)
         .call()
@@ -247,14 +264,15 @@ fn download_to(url: &str, dest: &Path) -> Result<String> {
     let mut file = fs::File::create(dest)?;
     let mut hasher = Sha1::new();
     let mut buf = [0u8; 64 * 1024];
-    let mut total = 0u64;
+    let mut downloaded = 0u64;
+    on_progress(Progress { downloaded, total });
     loop {
         let n = reader.read(&mut buf)?;
         if n == 0 {
             break;
         }
-        total += n as u64;
-        if total > MAX_DOWNLOAD_BYTES {
+        downloaded += n as u64;
+        if downloaded > MAX_DOWNLOAD_BYTES {
             return Err(Error::TooLarge {
                 url: url.to_owned(),
                 limit: MAX_DOWNLOAD_BYTES,
@@ -262,6 +280,7 @@ fn download_to(url: &str, dest: &Path) -> Result<String> {
         }
         hasher.update(&buf[..n]);
         file.write_all(&buf[..n])?;
+        on_progress(Progress { downloaded, total });
     }
     file.flush()?;
     Ok(hasher.hexdigest())
@@ -282,9 +301,21 @@ fn read_or_fetch(path: &Path, url: &str) -> Result<Vec<u8>> {
 
 /// Make sure the client jar for `version` is in the cache, verified.
 ///
-/// Returns its path. Downloads nothing when a cached jar already matches the
-/// SHA1 in the (verified) version JSON.
 pub fn ensure_client_jar(cache: &Cache, version: &str) -> Result<PathBuf> {
+    ensure_client_jar_with_progress(cache, version, &mut |_| {})
+}
+
+/// Like [`ensure_client_jar`], reporting download progress.
+///
+/// The callback runs on the calling thread while the jar streams to disk; the
+/// manifest and version JSON are small and reported as `Preparing` by callers
+/// before the first byte. A cached jar that already matches its SHA1 never
+/// downloads, so the callback may not fire at all.
+pub fn ensure_client_jar_with_progress(
+    cache: &Cache,
+    version: &str,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<PathBuf> {
     fs::create_dir_all(cache.version_dir(version))?;
 
     // 1. Manifest.
@@ -338,7 +369,7 @@ pub fn ensure_client_jar(cache: &Cache, version: &str) -> Result<PathBuf> {
     }
 
     let part = jar.with_extension("jar.part");
-    let actual = match download_to(&client.url, &part) {
+    let actual = match download_to(&client.url, &part, client.size, on_progress) {
         Ok(actual) => actual,
         Err(e) => {
             let _ = fs::remove_file(&part);

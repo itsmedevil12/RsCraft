@@ -73,6 +73,10 @@ cat > "$OUT/AndroidManifest.xml" <<XML
     android:versionCode="5"
     android:versionName="0.3.0">
 
+    <!-- Needed on first run: the 1.8.9 client jar is downloaded at runtime into
+         app storage (never bundled in the APK). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <uses-sdk android:minSdkVersion="$API" android:targetSdkVersion="34" />
 
     <!-- One or the other will be there; wgpu falls back from Vulkan to GLES. -->

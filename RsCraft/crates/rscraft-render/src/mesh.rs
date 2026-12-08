@@ -10,6 +10,7 @@
 
 use crate::palette;
 use crate::shapes::{self, LocalBox};
+use crate::textures::Textures;
 use rscraft_world::chunk::{CHUNK_HEIGHT, CHUNK_SECTIONS, CHUNK_SIZE, SECTION_HEIGHT};
 use rscraft_world::world::{ChunkPos, World};
 use rscraft_world::{Block, Chunk};
@@ -35,6 +36,18 @@ impl Face {
         Self::NegZ,
         Self::PosZ,
     ];
+
+    /// Stable index, used to store six faces per block.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::NegX => 0,
+            Self::PosX => 1,
+            Self::NegY => 2,
+            Self::PosY => 3,
+            Self::NegZ => 4,
+            Self::PosZ => 5,
+        }
+    }
 
     /// The block step that goes through this face.
     pub const fn step(self) -> (i32, i32, i32) {
@@ -65,29 +78,32 @@ impl Face {
 /// Two triangles over four corners, wound the same way as [`Face::corners`].
 const QUAD_INDICES: [u32; 6] = [0, 1, 2, 0, 2, 3];
 
-/// A vertex in **16 bytes**: a `f32` block position and a pre-shaded colour.
+/// A vertex in **24 bytes**: a `f32` block position, an atlas UV and a
+/// pre-shaded colour.
 ///
 /// Positions are `f32` rather than `i16` so slabs and stairs can sit on half
 /// boundaries (`0.5`); every coordinate the mesher emits is `0`, `0.5` or `1`
 /// plus an integer block offset, so the value is exact.
 ///
-/// No UV, no normal, no texture layer — flat colours need none of them, and
-/// the face shading is baked into the colour at mesh time.
+/// The colour is multiplied into the sampled texel; for a flat fallback face the
+/// UV points at the 1×1 white sprite, so the colour *is* the result.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "gpu", derive(bytemuck::Pod, bytemuck::Zeroable))]
 pub struct Vertex {
     /// World `(x, y, z)` in block units.
     pub pos: [f32; 3],
-    /// RGBA8, already multiplied by the face shade.
+    /// Atlas `(u, v)`.
+    pub uv: [f32; 2],
+    /// RGBA8, already multiplied by the face shade and the block tint.
     pub color: [u8; 4],
 }
 
 impl Vertex {
-    pub const SIZE: usize = 16;
+    pub const SIZE: usize = 24;
 
-    pub fn new(pos: [f32; 3], color: [u8; 4]) -> Self {
-        Self { pos, color }
+    pub fn new(pos: [f32; 3], uv: [f32; 2], color: [u8; 4]) -> Self {
+        Self { pos, uv, color }
     }
 
     pub fn position(&self) -> [f32; 3] {
@@ -103,8 +119,8 @@ mod vertex_gpu {
         /// The buffer layout this struct describes, for a backend that wants
         /// real attributes. Kept next to the struct so the two cannot drift.
         pub fn layout() -> wgpu::VertexBufferLayout<'static> {
-            const ATTRS: [wgpu::VertexAttribute; 2] =
-                wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
+            const ATTRS: [wgpu::VertexAttribute; 3] =
+                wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Unorm8x4];
             wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
                 step_mode: wgpu::VertexStepMode::Vertex,
@@ -161,11 +177,12 @@ impl MeshBuilder {
         self.mesh.reserve(faces);
     }
 
-    /// Adds a quad (four corners, counter-clockwise) with a flat colour.
-    pub fn quad(&mut self, corners: [[f32; 3]; 4], color: [u8; 4]) {
+    /// Adds a quad (four corners, counter-clockwise) with per-corner UVs and a
+    /// flat colour.
+    pub fn quad(&mut self, corners: [[f32; 3]; 4], uvs: [[f32; 2]; 4], color: [u8; 4]) {
         let first = self.mesh.vertices.len() as u32;
-        for c in corners {
-            self.mesh.vertices.push(Vertex::new(c, color));
+        for (corner, uv) in corners.into_iter().zip(uvs) {
+            self.mesh.vertices.push(Vertex::new(corner, uv, color));
         }
         self.mesh
             .indices
@@ -191,18 +208,39 @@ fn face_on_boundary(b: &LocalBox, face: Face) -> bool {
     }
 }
 
-/// `face` of a local box, in world coordinates, wound as [`Face::corners`].
-fn box_face_quad(b: &LocalBox, face: Face, origin: [f32; 3]) -> [[f32; 3]; 4] {
-    let pick = |c: i16, lo: f32, hi: f32| if c == 1 { hi } else { lo };
-    let mut out = [[0.0; 3]; 4];
-    for (i, c) in face.corners().into_iter().enumerate() {
-        out[i] = [
-            origin[0] + pick(c[0], b[0], b[3]),
-            origin[1] + pick(c[1], b[1], b[4]),
-            origin[2] + pick(c[2], b[2], b[5]),
-        ];
+/// A corner of a local box, in block-local coordinates (`0..=1`).
+fn local_corner(b: &LocalBox, c: [i16; 3]) -> [f32; 3] {
+    let pick = |k: i16, lo: f32, hi: f32| if k == 1 { hi } else { lo };
+    [
+        pick(c[0], b[0], b[3]),
+        pick(c[1], b[1], b[4]),
+        pick(c[2], b[2], b[5]),
+    ]
+}
+
+/// Sprite coordinates `(s, t)` for a point on `face`.
+///
+/// `t` is flipped for the four sides so the top of the block samples the top of
+/// the sprite — this is what keeps grass's dirt at the bottom and its green
+/// fringe at the top. Log ends and slab tops are unaffected because their `t`
+/// is continuous across the quad anyway.
+fn uv_st(face: Face, p: [f32; 3]) -> (f32, f32) {
+    let (x, y, z) = (p[0], p[1], p[2]);
+    match face {
+        Face::NegX => (z, 1.0 - y),
+        Face::PosX => (1.0 - z, 1.0 - y),
+        Face::NegY => (x, 1.0 - z),
+        Face::PosY => (x, z),
+        Face::NegZ => (1.0 - x, 1.0 - y),
+        Face::PosZ => (x, 1.0 - y),
     }
-    out
+}
+
+/// A tint multiplied by the fixed per-face shade.
+fn shade(tint: [u8; 4], face: Face) -> [u8; 4] {
+    let factor = palette::face_shade(face);
+    let scale = |c: u8| (f32::from(c) * factor).round().clamp(0.0, 255.0) as u8;
+    [scale(tint[0]), scale(tint[1]), scale(tint[2]), tint[3]]
 }
 
 /// Whether the block at `(x, y, z)` fully hides a face of the block it touches.
@@ -215,7 +253,19 @@ fn neighbour_hides(world: &World, x: i32, y: i32, z: i32) -> bool {
 }
 
 /// Emits every visible face of one block's shape boxes.
-fn emit_block(world: &World, builder: &mut MeshBuilder, block: Block, x: i32, y: i32, z: i32) {
+///
+/// Without textures (or for a block the atlas does not know) the face is drawn
+/// with the flat palette colour and the white sprite; with textures it emits one
+/// quad per layer, so a grass side becomes base + cut-out overlay.
+fn emit_block(
+    world: &World,
+    builder: &mut MeshBuilder,
+    textures: Option<&Textures>,
+    block: Block,
+    x: i32,
+    y: i32,
+    z: i32,
+) {
     let origin = [x as f32, y as f32, z as f32];
     let (boxes, n) = shapes::block_boxes(block);
     for b in &boxes[..n] {
@@ -224,10 +274,38 @@ fn emit_block(world: &World, builder: &mut MeshBuilder, block: Block, x: i32, y:
             if face_on_boundary(b, face) && neighbour_hides(world, x + dx, y + dy, z + dz) {
                 continue;
             }
-            builder.quad(
-                box_face_quad(b, face, origin),
-                palette::face_color(block, face),
-            );
+            // Local corners give both the world position and the sprite (s, t).
+            let mut corners = [[0.0f32; 3]; 4];
+            let mut locals = [[0.0f32; 3]; 4];
+            for (i, c) in face.corners().into_iter().enumerate() {
+                locals[i] = local_corner(b, c);
+                let l = locals[i];
+                corners[i] = [origin[0] + l[0], origin[1] + l[1], origin[2] + l[2]];
+            }
+
+            match textures.and_then(|t| t.layers(block, face)) {
+                Some(layers) => {
+                    for layer in layers {
+                        let mut uvs = [[0.0f32; 2]; 4];
+                        for (i, local) in locals.iter().enumerate() {
+                            let (s, t) = uv_st(face, *local);
+                            uvs[i] = [
+                                layer.uv[0] + (layer.uv[2] - layer.uv[0]) * s,
+                                layer.uv[1] + (layer.uv[3] - layer.uv[1]) * t,
+                            ];
+                        }
+                        builder.quad(corners, uvs, shade(layer.tint, face));
+                    }
+                }
+                None => {
+                    let white = textures.map_or([0.5, 0.5, 0.5, 0.5], |t| t.white_uv());
+                    builder.quad(
+                        corners,
+                        [[white[0], white[1]]; 4],
+                        palette::face_color(block, face),
+                    );
+                }
+            }
         }
     }
 }
@@ -235,16 +313,26 @@ fn emit_block(world: &World, builder: &mut MeshBuilder, block: Block, x: i32, y:
 /// Meshes a whole chunk at chunk position `pos` inside `world`, so the blocks of
 /// the neighbouring chunks can hide this chunk's border faces.
 pub fn mesh_chunk(world: &World, pos: ChunkPos) -> Mesh {
+    mesh_chunk_with(world, pos, None)
+}
+
+/// Like [`mesh_chunk`], drawing textured faces when `textures` is supplied.
+pub fn mesh_chunk_with(world: &World, pos: ChunkPos, textures: Option<&Textures>) -> Mesh {
     let Some(chunk) = world.chunk(pos) else {
         return Mesh::default();
     };
     let mut builder = MeshBuilder::new();
     builder.reserve(CHUNK_SIZE * CHUNK_SIZE);
-    mesh_chunk_into(world, chunk, &mut builder);
+    mesh_chunk_into(world, chunk, &mut builder, textures);
     builder.finish()
 }
 
-fn mesh_chunk_into(world: &World, chunk: &Chunk, builder: &mut MeshBuilder) {
+fn mesh_chunk_into(
+    world: &World,
+    chunk: &Chunk,
+    builder: &mut MeshBuilder,
+    textures: Option<&Textures>,
+) {
     let origin_x = chunk.x() * CHUNK_SIZE as i32;
     let origin_z = chunk.z() * CHUNK_SIZE as i32;
     for section in 0..CHUNK_SECTIONS {
@@ -261,7 +349,7 @@ fn mesh_chunk_into(world: &World, chunk: &Chunk, builder: &mut MeshBuilder) {
                         continue;
                     }
                     let (wx, wy, wz) = (origin_x + x as i32, y as i32, origin_z + z as i32);
-                    emit_block(world, builder, block, wx, wy, wz);
+                    emit_block(world, builder, textures, block, wx, wy, wz);
                 }
             }
         }
@@ -270,6 +358,11 @@ fn mesh_chunk_into(world: &World, chunk: &Chunk, builder: &mut MeshBuilder) {
 
 /// Meshes every chunk of `world` into one mesh.
 pub fn mesh_world(world: &World) -> Mesh {
+    mesh_world_with(world, None)
+}
+
+/// Like [`mesh_world`], drawing textured faces when `textures` is supplied.
+pub fn mesh_world_with(world: &World, textures: Option<&Textures>) -> Mesh {
     let mut builder = MeshBuilder::new();
     let chunks: Vec<&Chunk> = {
         let mut c: Vec<&Chunk> = world.chunks().collect();
@@ -279,7 +372,7 @@ pub fn mesh_world(world: &World) -> Mesh {
     };
     builder.reserve(chunks.len() * CHUNK_SIZE * CHUNK_SIZE);
     for chunk in chunks {
-        mesh_chunk_into(world, chunk, &mut builder);
+        mesh_chunk_into(world, chunk, &mut builder, textures);
     }
     builder.finish()
 }
@@ -309,11 +402,12 @@ mod tests {
     use rscraft_world::world::ChunkPos;
 
     #[test]
-    fn a_vertex_is_sixteen_bytes() {
-        assert_eq!(std::mem::size_of::<Vertex>(), 16);
+    fn a_vertex_is_twenty_four_bytes() {
+        assert_eq!(std::mem::size_of::<Vertex>(), 24);
         assert_eq!(std::mem::size_of::<Vertex>(), Vertex::SIZE);
         assert_eq!(std::mem::offset_of!(Vertex, pos), 0);
-        assert_eq!(std::mem::offset_of!(Vertex, color), 12);
+        assert_eq!(std::mem::offset_of!(Vertex, uv), 12);
+        assert_eq!(std::mem::offset_of!(Vertex, color), 20);
     }
 
     #[test]

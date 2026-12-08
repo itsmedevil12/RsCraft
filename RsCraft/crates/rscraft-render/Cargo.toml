@@ -20,6 +20,7 @@ gpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
 [dependencies]
 rscraft-world = { path = "../rscraft-world" }
 rscraft-physics = { path = "../rscraft-physics" }
+rscraft-assets = { path = "../rscraft-assets" }
 glam = "0.30"
 log = "0.4"
 bytemuck = { version = "1.24", features = ["derive"], optional = true }

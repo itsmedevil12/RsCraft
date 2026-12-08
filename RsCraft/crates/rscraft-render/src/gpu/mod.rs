@@ -38,6 +38,12 @@ pub struct WgpuBackend {
     vertices: Option<wgpu::Buffer>,
     indices: Option<wgpu::Buffer>,
     index_count: u32,
+    /// Layout and sampler for the terrain atlas; kept so the atlas can be
+    /// replaced when the client jar finishes loading.
+    atlas_layout: wgpu::BindGroupLayout,
+    atlas_sampler: wgpu::Sampler,
+    atlas_texture: Option<wgpu::Texture>,
+    atlas_bind_group: wgpu::BindGroup,
     ui_pipeline: wgpu::RenderPipeline,
     ui_vertices: wgpu::Buffer,
     /// Vertices the current `ui_vertices` buffer can hold.
@@ -179,6 +185,52 @@ impl WgpuBackend {
             }],
         });
 
+        // The terrain atlas. Nearest sampling and clamp-to-edge are what keep a
+        // 16×16 sprite from bleeding into its neighbour; the mesher also insets
+        // every UV by half a texel, so the two defences agree. A 1×1 white
+        // sprite exists from the start so the pipeline is valid before (or
+        // without) a client jar.
+        let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rscraft atlas layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("rscraft atlas sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let (atlas_texture, atlas_bind_group) = create_atlas(
+            &device,
+            &queue,
+            &atlas_layout,
+            &atlas_sampler,
+            1,
+            1,
+            &[255, 255, 255, 255],
+        );
+
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rscraft terrain"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -186,7 +238,7 @@ impl WgpuBackend {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("rscraft"),
-            bind_group_layouts: &[Some(&globals_layout)],
+            bind_group_layouts: &[Some(&globals_layout), Some(&atlas_layout)],
             ..Default::default()
         });
 
@@ -228,7 +280,7 @@ impl WgpuBackend {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
@@ -297,6 +349,10 @@ impl WgpuBackend {
             vertices: None,
             indices: None,
             index_count: 0,
+            atlas_layout,
+            atlas_sampler,
+            atlas_texture: Some(atlas_texture),
+            atlas_bind_group,
             ui_pipeline,
             ui_vertices,
             ui_capacity: UI_INITIAL_VERTICES,
@@ -336,6 +392,23 @@ impl WgpuBackend {
     /// The adapter the backend picked, for a log line.
     pub fn adapter_name(&self) -> &str {
         &self.adapter
+    }
+
+    /// Replaces the terrain atlas (RGBA8, row-major). Called once the client jar
+    /// has been downloaded and baked.
+    pub fn set_atlas(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<(), BackendError> {
+        let (texture, bind_group) = create_atlas(
+            &self.device,
+            &self.queue,
+            &self.atlas_layout,
+            &self.atlas_sampler,
+            width,
+            height,
+            rgba,
+        );
+        self.atlas_texture = Some(texture);
+        self.atlas_bind_group = bind_group;
+        Ok(())
     }
 }
 
@@ -448,6 +521,7 @@ impl RenderBackend for WgpuBackend {
             if let (Some(vertices), Some(indices)) = (&self.vertices, &self.indices) {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &self.globals_bind_group, &[]);
+                pass.set_bind_group(1, &self.atlas_bind_group, &[]);
                 pass.set_vertex_buffer(0, vertices.slice(..));
                 pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..self.index_count, 0, 0..1);
@@ -473,6 +547,7 @@ impl RenderBackend for WgpuBackend {
             });
             pass.set_pipeline(&self.ui_pipeline);
             pass.set_bind_group(0, &self.globals_bind_group, &[]);
+            pass.set_bind_group(1, &self.atlas_bind_group, &[]);
             pass.set_vertex_buffer(0, self.ui_vertices.slice(..));
             pass.draw(0..self.ui_count, 0..1);
         }
@@ -510,4 +585,66 @@ impl WgpuBackend {
             .write_buffer(&self.ui_vertices, 0, bytemuck::cast_slice(&ui.vertices));
         self.ui_count = ui.vertices.len() as u32;
     }
+}
+
+/// Create an RGBA8 texture, its view and a bind group that samples it.
+fn create_atlas(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> (wgpu::Texture, wgpu::BindGroup) {
+    let (width, height) = (width.max(1), height.max(1));
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("rscraft atlas"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: Some(height),
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("rscraft atlas"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    });
+    (texture, bind_group)
 }

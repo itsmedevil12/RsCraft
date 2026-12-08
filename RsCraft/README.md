@@ -7,10 +7,12 @@ A flat 1.8-style world you can walk around, on desktop and on Android arm64.
 * `rscraft-physics` — 1.8.9 player movement (walking, sprinting, sneaking,
   jumping, gravity, drag, AABB collision and step-up) at 20 TPS, against a tiny
   `World` trait. No renderer, no networking, no game data.
-* `rscraft-render` — chunk meshing with hidden-face culling, flat colours, a wgpu
-  backend behind a small trait, and the glue that steps the player on a fixed
-  20 TPS clock and interpolates the camera between ticks for smooth rendering. A
-  fly camera is kept as a debug toggle.
+* `rscraft-render` — chunk meshing with hidden-face culling, a wgpu backend
+  behind a small trait, and the glue that steps the player on a fixed 20 TPS
+  clock and interpolates the camera between ticks for smooth rendering. A fly
+  camera is kept as a debug toggle. Terrain is drawn with the player's own 1.8.9
+  textures (`rscraft-assets`), falling back to flat colours when no client jar
+  is available.
 
 Neither the render nor the physics crate depends on `horizon-*` anything, on
 `vendor/`, or on any exported game data. See [`DEPENDENCIES.md`](DEPENDENCIES.md)
@@ -38,7 +40,25 @@ slab plus a step), so the 1.8 step-up climbs them — walk into a 0.5 slab and y
 rise onto it without jumping. A block edit re-meshes only the chunks it touches
 (the edited chunk, plus a neighbour when the block is on a chunk border).
 
+### Textures
+
+The first launch downloads the **1.8.9 client jar** into a cache
+(`$RSCRAFT_MC_CACHE`, else `RsCraft/.cache/minecraft/`), verifies its SHA1
+against Mojang's version JSON, and bakes the block textures into one atlas with
+`rscraft-assets`. Full blocks, slabs and stairs are all textured, grass keeps
+its two side layers with a biome tint, and leaves/overlays are alpha-tested.
+Sampling is nearest with clamp-to-edge and every UV is inset by half a texel, so
+sprites never bleed into their neighbours. If the download fails (offline first
+run), the game still runs with flat colours.
+
+Nothing Mojang-owned is committed or packaged: the jar lives only in the cache
+(or app storage on Android), and the `.gitignore` covers it.
+
 ## Android arm64
+
+The first run shows a progress screen while the client jar downloads into the
+app's private storage (`internal_data_path()/mc-cache`) and its SHA1 is checked.
+Nothing is bundled: the APK contains only the native library.
 
 ```sh
 export ANDROID_HOME=$HOME/android-sdk        # platforms;android-34, build-tools;34.0.0, ndk;27.0.12077973

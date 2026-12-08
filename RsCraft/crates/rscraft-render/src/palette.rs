@@ -12,7 +12,7 @@ use rscraft_world::block::{ID_BEDROCK, ID_DIRT, ID_GRASS, ID_STONE};
 
 /// How much light each face receives. A stand-in for 1.8's fixed per-face
 /// shading in `BlockModelRenderer`.
-fn face_shade(face: Face) -> f32 {
+pub(crate) fn face_shade(face: Face) -> f32 {
     match face {
         Face::PosY => 1.00,
         Face::NegY => 0.50,

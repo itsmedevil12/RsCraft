@@ -65,8 +65,9 @@ pub use blocks::{
 };
 pub use blockstate::{BlockState, Variant, blockstate_asset_path};
 pub use download::{
-    Cache, DEFAULT_VERSION, Download, MAX_DOWNLOAD_BYTES, Manifest, VERSION_MANIFEST_URL,
-    VersionEntry, VersionJson, default_cache_dir, ensure_client_jar, fetch_bytes,
+    Cache, DEFAULT_VERSION, Download, MAX_DOWNLOAD_BYTES, Manifest, Progress, VERSION_MANIFEST_URL,
+    VersionEntry, VersionJson, default_cache_dir, ensure_client_jar,
+    ensure_client_jar_with_progress, fetch_bytes,
 };
 pub use error::{Error, Result};
 pub use face::Face;

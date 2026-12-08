@@ -5,7 +5,8 @@
 //! affect — the edited chunk, plus a horizontal neighbour when the edit is on a
 //! chunk border (its border faces depend on the neighbouring block).
 
-use crate::mesh::{Mesh, mesh_chunk};
+use crate::mesh::{Mesh, mesh_chunk_with};
+use crate::textures::Textures;
 use rscraft_world::world::{ChunkPos, World};
 use std::collections::BTreeMap;
 
@@ -16,8 +17,13 @@ pub struct ChunkMeshes {
 }
 
 impl ChunkMeshes {
-    /// Meshes every chunk already in `world`.
+    /// Meshes every chunk already in `world` with flat colours.
     pub fn build(world: &World) -> Self {
+        Self::build_with(world, None)
+    }
+
+    /// Meshes every chunk already in `world`, textured when `textures` is set.
+    pub fn build_with(world: &World, textures: Option<&Textures>) -> Self {
         let mut meshes = BTreeMap::new();
         let mut positions: Vec<ChunkPos> = world
             .chunks()
@@ -25,16 +31,22 @@ impl ChunkMeshes {
             .collect();
         positions.sort();
         for pos in positions {
-            meshes.insert(pos, mesh_chunk(world, pos));
+            meshes.insert(pos, mesh_chunk_with(world, pos, textures));
         }
         Self { meshes }
     }
 
-    /// Re-meshes exactly the chunks in `dirty` and no others.
+    /// Re-meshes exactly the chunks in `dirty` and no others (flat colours).
     pub fn remesh(&mut self, world: &World, dirty: &[ChunkPos]) {
+        self.remesh_with(world, dirty, None);
+    }
+
+    /// Re-meshes exactly the chunks in `dirty`, textured when `textures` is set.
+    pub fn remesh_with(&mut self, world: &World, dirty: &[ChunkPos], textures: Option<&Textures>) {
         for &pos in dirty {
             if world.chunk(pos).is_some() {
-                self.meshes.insert(pos, mesh_chunk(world, pos));
+                self.meshes
+                    .insert(pos, mesh_chunk_with(world, pos, textures));
             }
         }
     }
