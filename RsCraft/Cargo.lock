@@ -1687,6 +1687,13 @@ name = "rscraft-physics"
 version = "0.1.0"
 
 [[package]]
+name = "rscraft-protocol"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+]
+
+[[package]]
 name = "rscraft-render"
 version = "0.1.0"
 dependencies = [
