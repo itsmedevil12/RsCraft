@@ -47,11 +47,8 @@ impl Layer {
     pub fn new(seed: i64) -> Self {
         let mut seed_field = seed;
         for _ in 0..3 {
-            seed_field = seed_field.wrapping_mul(
-                seed_field
-                    .wrapping_mul(MIX_MUL)
-                    .wrapping_add(MIX_ADD),
-            );
+            seed_field =
+                seed_field.wrapping_mul(seed_field.wrapping_mul(MIX_MUL).wrapping_add(MIX_ADD));
             seed_field = seed_field.wrapping_add(seed);
         }
         Self {
@@ -79,11 +76,9 @@ impl Layer {
             parent.init_world_seed(seed);
         }
         for _ in 0..3 {
-            self.world_seed = self.world_seed.wrapping_mul(
-                self.world_seed
-                    .wrapping_mul(MIX_MUL)
-                    .wrapping_add(MIX_ADD),
-            );
+            self.world_seed = self
+                .world_seed
+                .wrapping_mul(self.world_seed.wrapping_mul(MIX_MUL).wrapping_add(MIX_ADD));
             self.world_seed = self.world_seed.wrapping_add(self.seed);
         }
     }
@@ -93,11 +88,9 @@ impl Layer {
     pub fn init_chunk_seed(&mut self, x: i64, z: i64) {
         self.chunk_seed = self.world_seed;
         for coordinate in [x, z, x, z] {
-            self.chunk_seed = self.chunk_seed.wrapping_mul(
-                self.chunk_seed
-                    .wrapping_mul(MIX_MUL)
-                    .wrapping_add(MIX_ADD),
-            );
+            self.chunk_seed = self
+                .chunk_seed
+                .wrapping_mul(self.chunk_seed.wrapping_mul(MIX_MUL).wrapping_add(MIX_ADD));
             self.chunk_seed = self.chunk_seed.wrapping_add(coordinate);
         }
     }
@@ -207,7 +200,8 @@ impl LayerSource for Island {
             for column in 0..width {
                 self.layer
                     .init_chunk_seed(i64::from(x + column), i64::from(z + row));
-                out[(column + row * width) as usize] = if self.layer.next_int(10) == 0 { 1 } else { 0 };
+                out[(column + row * width) as usize] =
+                    if self.layer.next_int(10) == 0 { 1 } else { 0 };
             }
         }
         // The chunk containing the origin is always land.
@@ -367,10 +361,13 @@ impl LayerSource for AddIsland {
                     .init_chunk_seed(i64::from(column + x), i64::from(row + z));
 
                 let index = (column + row * width) as usize;
-                let all_water = corner_nw == 0 && corner_ne == 0 && corner_sw == 0 && corner_se == 0;
+                let all_water =
+                    corner_nw == 0 && corner_ne == 0 && corner_sw == 0 && corner_se == 0;
 
                 if centre != 0 || all_water {
-                    if centre > 0 && (corner_nw == 0 || corner_ne == 0 || corner_sw == 0 || corner_se == 0) {
+                    if centre > 0
+                        && (corner_nw == 0 || corner_ne == 0 || corner_sw == 0 || corner_se == 0)
+                    {
                         out[index] = if self.layer.next_int(5) == 0 {
                             if centre == 4 { 4 } else { 0 }
                         } else {
@@ -869,7 +866,11 @@ impl LayerSource for Smooth {
                 if west == east && north == south {
                     self.layer
                         .init_chunk_seed(i64::from(column + x), i64::from(row + z));
-                    centre = if self.layer.next_int(2) == 0 { west } else { north };
+                    centre = if self.layer.next_int(2) == 0 {
+                        west
+                    } else {
+                        north
+                    };
                 } else {
                     if west == east {
                         centre = west;
@@ -1123,9 +1124,7 @@ impl BiomeEdge {
         // The bytecode tests the neighbours against `from`, not against the
         // replacement: iload 9 / iload 7 / func_151634_b. Testing against `to`
         // reads the same in the decompiled source but converts far too much.
-        let compatible = neighbours
-            .iter()
-            .all(|n| temperature_compatible(*n, from));
+        let compatible = neighbours.iter().all(|n| temperature_compatible(*n, from));
         out[index] = if compatible { centre } else { to };
         true
     }
@@ -1190,10 +1189,7 @@ impl LayerSource for BiomeEdge {
                     out[index] = if frozen { 34 } else { 2 };
                 } else if centre == 6 {
                     // Swampland next to dry or frozen ground becomes plains.
-                    if neighbours
-                        .iter()
-                        .any(|n| *n == 2 || *n == 30 || *n == 12)
-                    {
+                    if neighbours.iter().any(|n| *n == 2 || *n == 30 || *n == 12) {
                         out[index] = 1;
                     } else if neighbours.iter().any(|n| *n == 21) {
                         out[index] = 23;
@@ -1263,11 +1259,7 @@ impl Hills {
             _ if biome_equal(biome, 38) => 37,
             24 => {
                 if self.layer.next_int(3) == 0 {
-                    if self.layer.next_int(2) == 0 {
-                        1
-                    } else {
-                        4
-                    }
+                    if self.layer.next_int(2) == 0 { 1 } else { 4 }
                 } else {
                     24
                 }
@@ -1281,7 +1273,11 @@ impl LayerSource for Hills {
     fn init_world_seed(&mut self, seed: i64) {
         self.layer.init_world_seed(seed);
         self.biome.init_world_seed(seed);
-        self.river.init_world_seed(seed);
+        // The river parent is deliberately NOT seeded. `GenLayer.func_75905_a`
+        // seeds only the first parent, and `GenLayerHills` keeps its river input in
+        // a second field that nothing ever reaches, so that whole branch runs with
+        // its construction seeds and a world seed of zero. Seeding it here makes the
+        // mutation ids differ everywhere the river field is non-zero.
     }
 
     fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
@@ -1391,9 +1387,7 @@ impl LayerSource for River {
                     parent[(column + 1 + row * parent_width) as usize],
                     parent[(column + 1 + (row + 2) * parent_width) as usize],
                 ];
-                let flat = neighbours
-                    .iter()
-                    .all(|n| Self::fold(*n) == centre);
+                let flat = neighbours.iter().all(|n| Self::fold(*n) == centre);
                 out[(column + row * width) as usize] = if flat { -1 } else { 7 };
             }
         }
@@ -1440,13 +1434,7 @@ impl Shore {
 
     /// `func_151632_a`: keep the biome unless one of its neighbours is ocean, in
     /// which case use the replacement.
-    fn coast(
-        out: &mut [i32],
-        centre: i32,
-        neighbours: [i32; 4],
-        replacement: i32,
-        index: usize,
-    ) {
+    fn coast(out: &mut [i32], centre: i32, neighbours: [i32; 4], replacement: i32, index: usize) {
         if is_ocean(centre) {
             out[index] = centre;
         } else if neighbours.iter().any(|n| is_ocean(*n)) {
@@ -1502,10 +1490,7 @@ impl LayerSource for Shore {
                 } else if centre == 37 || centre == 38 {
                     if ocean_next > 0 {
                         out[index] = centre;
-                    } else if neighbours
-                        .iter()
-                        .all(|n| family_of(*n) == family_of(37))
-                    {
+                    } else if neighbours.iter().all(|n| family_of(*n) == family_of(37)) {
                         out[index] = centre;
                     } else {
                         out[index] = 2;
@@ -1627,8 +1612,10 @@ impl LayerSource for VoronoiZoom {
             let mut top_left = parent[(row * parent_width) as usize];
             let mut bottom_left = parent[((row + 1) * parent_width) as usize];
             for column in 0..parent_width - 1 {
-                self.layer
-                    .init_chunk_seed(i64::from((column + cell_x) << 2), i64::from((row + cell_z) << 2));
+                self.layer.init_chunk_seed(
+                    i64::from((column + cell_x) << 2),
+                    i64::from((row + cell_z) << 2),
+                );
                 let top_x = self.jitter();
                 let top_y = self.jitter();
                 self.layer.init_chunk_seed(
@@ -1651,20 +1638,18 @@ impl LayerSource for VoronoiZoom {
                 let bottom_right_y = self.jitter() + 4.0;
 
                 let top_right = parent[(column + 1 + row * parent_width) as usize] & 0xFF;
-                let bottom_right =
-                    parent[(column + 1 + (row + 1) * parent_width) as usize] & 0xFF;
+                let bottom_right = parent[(column + 1 + (row + 1) * parent_width) as usize] & 0xFF;
 
                 for offset_y in 0..4 {
                     let mut index = ((row << 2) + offset_y) * big_width + (column << 2);
                     for offset_x in 0..4 {
                         let dx = f64::from(offset_x);
                         let dy = f64::from(offset_y);
-                        let to_top = (dy - top_y) * (dy - top_y)
-                            + (dx - top_x) * (dx - top_x);
+                        let to_top = (dy - top_y) * (dy - top_y) + (dx - top_x) * (dx - top_x);
                         let to_top_right = (dy - top_right_y) * (dy - top_right_y)
                             + (dx - top_right_x) * (dx - top_right_x);
-                        let to_bottom = (dy - bottom_y) * (dy - bottom_y)
-                            + (dx - bottom_x) * (dx - bottom_x);
+                        let to_bottom =
+                            (dy - bottom_y) * (dy - bottom_y) + (dx - bottom_x) * (dx - bottom_x);
                         let to_bottom_right = (dy - bottom_right_y) * (dy - bottom_right_y)
                             + (dx - bottom_right_x) * (dx - bottom_right_x);
 

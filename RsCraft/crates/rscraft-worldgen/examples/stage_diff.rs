@@ -74,6 +74,21 @@ fn land_to(upto: usize) -> Box<dyn LayerSource> {
     l
 }
 
+/// The river branch that feeds `Hills`.
+///
+/// Its land parent is the same object the biome chain seeds, so it IS seeded, while
+/// the `RiverInit` and zooms above it are never reached by `func_75905_a` and keep a
+/// world seed of zero. Building the branch and then seeding it would seed the whole
+/// thing, which is the mistake this function exists to avoid.
+fn river_for_hills(seed: i64) -> Box<dyn LayerSource> {
+    let mut land = land_to(18);
+    land.init_world_seed(seed);
+    let mut river: Box<dyn LayerSource> = Box::new(RiverInit::new(100, land));
+    river = Box::new(Zoom::new(1000, river));
+    river = Box::new(Zoom::new(1001, river));
+    river
+}
+
 fn river_init() -> Box<dyn LayerSource> {
     Box::new(RiverInit::new(100, land_to(18)))
 }
@@ -100,7 +115,7 @@ fn biome_edge() -> Box<dyn LayerSource> {
 }
 
 fn hills() -> Box<dyn LayerSource> {
-    Box::new(Hills::new(1000, biome_edge(), zoom_n(river_init(), 2)))
+    Box::new(Hills::new(1000, biome_edge(), river_for_hills(12345)))
 }
 
 fn rare() -> Box<dyn LayerSource> {
@@ -243,6 +258,12 @@ fn main() {
                 continue;
             }
             let mut layer = build(stage);
+            // Stages 20 and 21 are the river branch that feeds Hills, and vanilla
+            // never seeds it: GenLayer.func_75905_a seeds only the first parent, and
+            // Hills keeps its river input in a second field nothing reaches. The
+            // reference dump reflects that, so this must too. The mask branch used by
+            // RiverMix (stages 32-35) is seeded, because GenLayerRiverMix overrides
+            // func_75905_a to seed both of its parents.
             layer.init_world_seed(12345);
             let got = layer.get_ints(x, z, 16, 16);
             let diff = want.iter().zip(&got).filter(|(a, b)| a != b).count();
@@ -252,11 +273,10 @@ fn main() {
                 println!("{tag:<22} OK    {} cells", want.len());
             } else {
                 println!("{tag:<22} FAIL  {diff} of {}", want.len());
-                if let Some((index, (a, b))) = want.iter().zip(&got).enumerate().find(|(_, (a, b))| a != b) {
-                    println!(
-                        "      first at {}: vanilla {a}, this crate {b}",
-                        index
-                    );
+                if let Some((index, (a, b))) =
+                    want.iter().zip(&got).enumerate().find(|(_, (a, b))| a != b)
+                {
+                    println!("      first at {}: vanilla {a}, this crate {b}", index);
                 }
                 first_failure.get_or_insert(stage);
             }
