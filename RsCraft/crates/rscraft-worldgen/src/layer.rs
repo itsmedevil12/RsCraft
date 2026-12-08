@@ -457,6 +457,168 @@ impl LayerSource for RemoveTooMuchOcean {
     }
 }
 
+/// 1.8's `GenLayerAddSnow`: turns bare land into temperature groups.
+///
+/// The draw is skipped entirely for ocean cells, so a grid with more ocean
+/// consumes fewer random values — the classic source of desync in a port.
+pub struct AddSnow {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl AddSnow {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+}
+
+impl LayerSource for AddSnow {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                let centre = parent[(column + 1 + (row + 1) * parent_width) as usize];
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                let value = if centre == 0 {
+                    0
+                } else {
+                    let roll = self.layer.next_int(6);
+                    if roll == 0 {
+                        4
+                    } else if roll <= 1 {
+                        3
+                    } else {
+                        1
+                    }
+                };
+                out[(column + row * width) as usize] = value;
+            }
+        }
+        out
+    }
+}
+
+/// 1.8's `GenLayerAddMushroomIsland`: a 1-in-100 chance of mushroom island in a
+/// cell whose centre and four corners are all ocean.
+pub struct AddMushroomIsland {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl AddMushroomIsland {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+}
+
+impl LayerSource for AddMushroomIsland {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                let corner_nw = parent[(column + row * parent_width) as usize];
+                let corner_ne = parent[(column + 2 + row * parent_width) as usize];
+                let corner_sw = parent[(column + (row + 2) * parent_width) as usize];
+                let corner_se = parent[(column + 2 + (row + 2) * parent_width) as usize];
+                let centre = parent[(column + 1 + (row + 1) * parent_width) as usize];
+
+                let value = if centre == 0
+                    && corner_nw == 0
+                    && corner_ne == 0
+                    && corner_sw == 0
+                    && corner_se == 0
+                {
+                    self.layer
+                        .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                    if self.layer.next_int(100) == 0 {
+                        14 // mushroom island
+                    } else {
+                        0
+                    }
+                } else {
+                    centre
+                };
+                out[(column + row * width) as usize] = value;
+            }
+        }
+        out
+    }
+}
+
+/// 1.8's `GenLayerDeepOcean`: ocean surrounded on more than three sides becomes
+/// deep ocean.
+///
+/// This layer draws no randomness at all — no chunk seed, no `nextInt` — so it
+/// cannot desync anything, but getting its neighbour count wrong shifts every
+/// later pass.
+pub struct DeepOcean {
+    parent: Box<dyn LayerSource>,
+}
+
+impl DeepOcean {
+    pub fn new(_seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            parent: Box::new(parent),
+        }
+    }
+}
+
+impl LayerSource for DeepOcean {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                let north = parent[(column + 1 + row * parent_width) as usize];
+                let east = parent[(column + 2 + (row + 1) * parent_width) as usize];
+                let west = parent[(column + (row + 1) * parent_width) as usize];
+                let south = parent[(column + 1 + (row + 2) * parent_width) as usize];
+                let centre = parent[(column + 1 + (row + 1) * parent_width) as usize];
+
+                let ocean_neighbours = [north, east, west, south]
+                    .iter()
+                    .filter(|v| **v == 0)
+                    .count();
+                out[(column + row * width) as usize] = if centre == 0 && ocean_neighbours > 3 {
+                    24 // deep ocean
+                } else {
+                    centre
+                };
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

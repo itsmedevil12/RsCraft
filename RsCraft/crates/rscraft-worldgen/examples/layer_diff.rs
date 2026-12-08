@@ -8,7 +8,7 @@
 //! names the layer that caused it. Exits non-zero on any difference.
 
 use rscraft_worldgen::layer::{
-    AddIsland, Island, LayerSource, RemoveTooMuchOcean, Zoom,
+    AddIsland, AddSnow, Island, LayerSource, RemoveTooMuchOcean, Zoom,
 };
 
 /// Builds the stack up to `stage`, mirroring `GenLayer.func_180781_a`.
@@ -34,6 +34,12 @@ fn build(stage: u8) -> Box<dyn LayerSource> {
     }
     if stage >= 8 {
         layer = Box::new(RemoveTooMuchOcean::new(2, layer));
+    }
+    if stage >= 9 {
+        layer = Box::new(AddSnow::new(2, layer));
+    }
+    if stage >= 10 {
+        layer = Box::new(AddIsland::new(3, layer));
     }
     layer
 }
@@ -61,7 +67,7 @@ fn main() {
     };
 
     let mut cases: Vec<(String, Vec<i32>, Vec<i32>)> = Vec::new();
-    for stage in 2u8..=8 {
+    for stage in 2u8..=10 {
         cases.push((
             format!("S{stage}"),
             expected(&text, &format!("S{stage}")),
@@ -69,14 +75,14 @@ fn main() {
         ));
     }
     cases.push((
-        "S8_NEG".to_string(),
-        expected(&text, "S8_NEG"),
-        run(8, -20, -12),
+        "S10_NEG".to_string(),
+        expected(&text, "S10_NEG"),
+        run(10, -20, -12),
     ));
     cases.push((
-        "S8_ODD".to_string(),
-        expected(&text, "S8_ODD"),
-        run(8, 3, 5),
+        "S10_ODD".to_string(),
+        expected(&text, "S10_ODD"),
+        run(10, 3, 5),
     ));
 
     let mut total = 0usize;
