@@ -1393,6 +1393,126 @@ impl LayerSource for River {
     }
 }
 
+/// `GenLayer.func_151618_b`: ocean, deep ocean or frozen ocean.
+const fn is_ocean(id: i32) -> bool {
+    id == 0 || id == 10 || id == 24
+}
+
+/// Biomes whose `func_150559_j` flag is set in 1.8.9, i.e. the cold set that gets
+/// a cold beach instead of a normal one.
+fn is_cold(id: i32) -> bool {
+    matches!(id, 10 | 11 | 12 | 13 | 26 | 30 | 31 | 140 | 158)
+}
+
+/// `GenLayerShore.func_151631_c`: jungle-adjacent ids plus forest and taiga.
+fn shore_jungle_ok(id: i32) -> bool {
+    let jungle = family_of(21);
+    if family_of(id).is_some() && family_of(id) == jungle {
+        return true;
+    }
+    matches!(id, 23 | 21 | 22 | 4 | 5) || is_ocean(id)
+}
+
+/// 1.8's `GenLayerShore`: puts beaches and shores on land that touches water.
+///
+/// Six branches in a fixed order. The mesa branch is the odd one out: it turns
+/// mesa that is not surrounded by more mesa into desert.
+pub struct Shore {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl Shore {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+
+    /// `func_151632_a`: keep the biome unless one of its neighbours is ocean, in
+    /// which case use the replacement.
+    fn coast(
+        out: &mut [i32],
+        centre: i32,
+        neighbours: [i32; 4],
+        replacement: i32,
+        index: usize,
+    ) {
+        if is_ocean(centre) {
+            out[index] = centre;
+        } else if neighbours.iter().any(|n| is_ocean(*n)) {
+            out[index] = replacement;
+        } else {
+            out[index] = centre;
+        }
+    }
+}
+
+impl LayerSource for Shore {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                let centre = parent[(column + 1 + (row + 1) * parent_width) as usize];
+                let neighbours = [
+                    parent[(column + 1 + row * parent_width) as usize],
+                    parent[(column + 2 + (row + 1) * parent_width) as usize],
+                    parent[(column + (row + 1) * parent_width) as usize],
+                    parent[(column + 1 + (row + 2) * parent_width) as usize],
+                ];
+                let index = (column + row * width) as usize;
+                let ocean_next = neighbours.iter().filter(|n| is_ocean(**n)).count();
+
+                if centre == 14 {
+                    // Mushroom island next to water gets its own shore id.
+                    out[index] = if ocean_next > 0 { 15 } else { 14 };
+                } else if family_of(centre) == family_of(21) {
+                    // Jungle needs its edge id unless all four neighbours are
+                    // jungle-ish, and only becomes a beach when water touches it.
+                    if neighbours.iter().any(|n| !shore_jungle_ok(*n)) {
+                        out[index] = 23;
+                    } else if ocean_next > 0 {
+                        out[index] = 16;
+                    } else {
+                        out[index] = centre;
+                    }
+                } else if centre == 3 || centre == 34 || centre == 20 {
+                    Self::coast(&mut out, centre, neighbours, 25, index);
+                } else if is_cold(centre) {
+                    Self::coast(&mut out, centre, neighbours, 26, index);
+                } else if centre == 37 || centre == 38 {
+                    if ocean_next > 0 {
+                        out[index] = centre;
+                    } else if neighbours
+                        .iter()
+                        .all(|n| family_of(*n) == family_of(37))
+                    {
+                        out[index] = centre;
+                    } else {
+                        out[index] = 2;
+                    }
+                } else if centre != 0 && centre != 24 && centre != 7 && centre != 6 {
+                    out[index] = if ocean_next > 0 { 16 } else { centre };
+                } else {
+                    out[index] = centre;
+                }
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
