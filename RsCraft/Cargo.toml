@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/rscraft-world", "crates/rscraft-physics", "crates/rscraft-render"]
+members = [
+    "crates/rscraft-world",
+    "crates/rscraft-physics",
+    "crates/rscraft-render",
+    "crates/rscraft-items",
+]
 
 [workspace.package]
 edition = "2024"

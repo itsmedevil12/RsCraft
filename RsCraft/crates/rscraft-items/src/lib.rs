@@ -1,0 +1,126 @@
+//! RsCraft's 1.8.9 item and block data.
+//!
+//! This crate is the hand-written half of the data layer described in
+//! `RSCRAFT_AUDIT.md` (phase 0, option *b*): numeric 1.8.9 ids, block hardness
+//! and harvest rules, tool tiers, the mining-time formula, a player inventory
+//! with **36 main slots + 4 armour slots and no offhand**, and the shaped and
+//! shapeless recipes the first survival milestone needs.
+//!
+//! It has no dependencies, no rendering and no networking. It knows nothing
+//! about chunks or entities; [`ItemId`] uses the same numbers as
+//! `rscraft_world::block`, so the two can be reconciled without a lookup table.
+//!
+//! # What this is, and is not
+//!
+//! * Ids are the 1.8.9 numeric ids, where blocks occupy `0..=255` and items
+//!   `256..`. A block's item form reuses the block id (as 1.8 does for every
+//!   block in this table), so [`ItemId::LOG`] is both the block and its stack.
+//! * [`ItemStack`] carries `count` and `damage`; there is no NBT. The damage
+//!   field doubles as the pre-flattening metadata value, exactly as 1.8's
+//!   `ItemStack` does.
+//! * Mining is the 1.8 `getPlayerRelativeBlockHardness` formula with a
+//!   `canHarvestBlock` check. Enchantments, potions, water and airborne
+//!   penalties are not modelled; see [`mining`].
+//! * Crafting is `ShapedRecipes` (which, in 1.8, always also accepts the
+//!   mirror image) and `ShapelessRecipes`, matched against a 3×3 grid.
+//! * Furnace smelting, drops, food, durability wear and armour toughness are
+//!   out of scope.
+//!
+//! # Uncertain values
+//!
+//! Every entry carries a [`Certainty`]. When a value was inferred rather than
+//! read from 1.8.9's own tables it is marked [`Certainty::Uncertain`] with the
+//! reason, and [`uncertain`] lists them all. The test suite asserts that every
+//! uncertain entry has a non-empty reason.
+#![forbid(unsafe_code)]
+
+pub mod block;
+pub mod crafting;
+pub mod inventory;
+pub mod item;
+pub mod mining;
+pub mod stack;
+
+pub use block::{BlockFacts, block, blocks};
+pub use crafting::{
+    CraftingGrid, Ingredient, Recipe, ShapedRecipe, ShapelessRecipe, craft, craft_and_consume,
+    recipes,
+};
+pub use inventory::{ARMOR_SLOTS, HOTBAR_SLOTS, Inventory, MAIN_SLOTS, TOTAL_SLOTS};
+pub use item::{ArmorSlot, ItemDef, ItemId, Tool, ToolKind, ToolTier, item, items};
+pub use mining::{break_seconds, break_ticks, can_harvest};
+pub use stack::ItemStack;
+
+/// How much a value can be trusted.
+///
+/// Most of this table is taken from 1.8.9's hardcoded `Block`/`Item`/tool
+/// constructors. A few fields are inferred from the block material or from
+/// behaviour rather than read directly; those carry a reason so a reader can
+/// decide whether to verify them against a jar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Certainty {
+    /// Read from (or a direct consequence of) 1.8.9's own values.
+    Certain,
+    /// Best known value, but not confirmed against a 1.8.9 jar.
+    Uncertain(&'static str),
+}
+
+impl Certainty {
+    pub const fn is_uncertain(self) -> bool {
+        matches!(self, Self::Uncertain(_))
+    }
+
+    /// The reason this value is uncertain, if it is.
+    pub const fn reason(self) -> Option<&'static str> {
+        match self {
+            Self::Certain => None,
+            Self::Uncertain(reason) => Some(reason),
+        }
+    }
+}
+
+/// The name of any 1.8.9 id, block or item.
+pub fn name(id: ItemId) -> &'static str {
+    if let Some(def) = item(id) {
+        def.name
+    } else if let Some(facts) = block(id) {
+        facts.name
+    } else {
+        "unknown"
+    }
+}
+
+/// Every entry, block or item, whose value is flagged uncertain.
+///
+/// Yields `(name, reason)`. Empty reasons are a bug and are rejected by a test.
+pub fn uncertain() -> impl Iterator<Item = (&'static str, &'static str)> {
+    let blocks = blocks()
+        .iter()
+        .filter_map(|b| b.certainty.reason().map(|reason| (b.name, reason)));
+    let items = items()
+        .iter()
+        .filter_map(|i| i.certainty.reason().map(|reason| (i.name, reason)));
+    blocks.chain(items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_uncertain_value_says_why() {
+        for (name, reason) in uncertain() {
+            assert!(
+                !reason.trim().is_empty(),
+                "{name} is marked uncertain without a reason"
+            );
+        }
+    }
+
+    #[test]
+    fn names_cover_blocks_and_items() {
+        assert_eq!(name(ItemId::STONE), "stone");
+        assert_eq!(name(ItemId::DIAMOND_PICKAXE), "diamond_pickaxe");
+        assert_eq!(name(ItemId::new(999)), "unknown");
+    }
+}
