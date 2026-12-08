@@ -291,6 +291,10 @@ impl Zoom {
                 let near_right = parent[(column + 1 + row * parent_width) as usize];
                 let far_right = parent[(column + 1 + (row + 1) * parent_width) as usize];
 
+                // Bytecode order, which the decompiled source gets backwards: the cell
+                // below takes {a, c} (the vertical pair) and the cell to the right takes
+                // {a, b} (the horizontal pair). Crossing them is invisible while
+                // neighbouring cells hold equal values.
                 tmp[offset as usize] = near_left;
                 tmp[(offset + out_width) as usize] = self.layer.choose(&[near_left, far_left]);
                 tmp[(offset + 1) as usize] = self.layer.choose(&[near_left, near_right]);
