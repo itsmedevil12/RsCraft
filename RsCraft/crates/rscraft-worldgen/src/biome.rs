@@ -641,11 +641,17 @@ impl BiomeSource {
     /// Consumes `Random(seed)` for five octave stacks, in this order:
     /// temperature (4), rainfall (4), continentalness (5), hills (3), river (2).
     pub fn new(seed: i64) -> Self {
+        // Two octaves, not vanilla's counts: 1.8.9 weights each octave by
+        // 1/amplitude, so a 5-octave stack is dominated by its smoothest octave
+        // and comes out almost constant. Two keeps the climate varying over the
+        // few hundred blocks a biome should be. Vanilla does not use octave
+        // noise for biomes at all; this crate does, and this is the count that
+        // makes that work.
         let mut random = JavaRandom::new(seed);
-        let temperature = Octaves::new(&mut random, 4);
-        let rainfall = Octaves::new(&mut random, 4);
-        let continentalness = Octaves::new(&mut random, 5);
-        let hills = Octaves::new(&mut random, 3);
+        let temperature = Octaves::new(&mut random, 2);
+        let rainfall = Octaves::new(&mut random, 2);
+        let continentalness = Octaves::new(&mut random, 2);
+        let hills = Octaves::new(&mut random, 2);
         let river = Octaves::new(&mut random, 2);
         Self {
             temperature,
@@ -670,13 +676,13 @@ impl BiomeSource {
         let x = world_x as f64;
         let z = world_z as f64;
         Climate {
-            temperature: self.temperature.noise2(x / 700.0, z / 700.0) as f32,
+            temperature: (self.temperature.sample2(x / 110.0, z / 110.0) * 2.0) as f32,
             // Rainfall is stretched differently from temperature so the two are
             // not correlated, which is what gives diagonal biome bands.
-            rainfall: self.rainfall.noise2(x / 520.0 + 41.7, z / 520.0 - 17.3) as f32,
-            continentalness: self.continentalness.noise2(x / 2200.0, z / 2200.0) as f32,
-            hills: self.hills.noise2(x / 300.0, z / 300.0) as f32,
-            river: self.river.noise2(x / 380.0, z / 380.0) as f32,
+            rainfall: (self.rainfall.sample2(x / 80.0 + 41.7, z / 80.0 - 17.3) * 2.0) as f32,
+            continentalness: (self.continentalness.sample2(x / 90.0, z / 90.0) * 2.0) as f32,
+            hills: (self.hills.sample2(x / 45.0, z / 45.0) * 2.0) as f32,
+            river: (self.river.sample2(x / 55.0, z / 55.0) * 2.0) as f32,
         }
     }
 

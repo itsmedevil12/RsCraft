@@ -83,20 +83,41 @@ comparing **bit patterns** against OpenJDK 25 output. All identical.
 Includes Java 8's `nextInt(bound)` acceptance–rejection loop *with its deliberate
 32-bit overflow test*, because the draw count decides every downstream value.
 
-### 3.2 The per-octave noise generator
+### 3.2 The noise stack — all 921 values identical
 
-68 of 68 values identical, on two grids:
-
-| Case | Shape | Scales / amplitude | Mismatches |
+| Case | Shape | Note | Mismatches |
 |---|---|---|---|
-| `IMP` | 3×4×5 | unit / 1.0 | **0 / 60** |
-| `SCALED` | 2×2×2 | (0.5, 1.5, 0.25) / 0.75 | **0 / 8** |
+| `IMP` | 3×4×5, one generator | unit scales | **0 / 60** |
+| `SCALED` | 2×2×2, one generator | scales (0.5, 1.5, 0.25), amp 0.75 | **0 / 8** |
+| `YSCALE` | 1×8×1, one octave | **y step 0.45**, cells repeat | **0 / 8** |
+| `YUNIT` | 1×8×1, one octave | y step 1.0, no repeats | **0 / 8** |
+| `OCT16` | 5×33×5, 16 octaves | the terrain grid shape | **0 / 825** |
+| `SMALL` | 2×3×2, 4 octaves | origin (−3, 2, 7) | **0 / 12** |
 
-That settled two questions that were guesses before:
+Reproduce with `cargo run -p rscraft-worldgen --example noise_diff --
+.local/mc189/probe/noise.txt`.
+
+Settled along the way:
 
 * contributions are multiplied by **`1 / amplitude`**, not by `amplitude`;
-* the `sy == 1` path is **different code**, not a slice of the 3D path (it uses
-  the 2D gradient for the near-y corners and skips the y fade).
+* the `sy == 1` path is **different code**, not a slice of the 3D path;
+* **the four x-lerps in the 3D path are cached per column and only recomputed
+  when the y lattice index changes** (or at the first y sample).
+
+That last one was the final bug and it is a genuine 1.8.9 quirk. The lerps depend
+on the y *fraction* too, so when the y step is below 1 two samples share a
+lattice cell and the second reuses the first's fractions. Ablation, with the
+cache replaced by an unconditional recompute:
+
+| Case | With the quirk | Without it |
+|---|---|---|
+| `OCT16` | **0 / 825** | 800 / 825 |
+| `YSCALE` | **0 / 8** | 4 / 8 |
+| `YUNIT` | **0 / 8** | 0 / 8 |
+| `SMALL` | **0 / 12** | 8 / 12 |
+
+`YUNIT` passing both ways is the control. There is a unit test pinning the quirk
+so it cannot be "tidied up" later.
 
 ### 3.3 The gradient tables — decompilers get these wrong
 
@@ -119,52 +140,29 @@ wrong from entry 2 onward and silently produced wrong noise.
 
 ## 4. Not verified — the open gap
 
-### 4.1 The octave stack (`NoiseGeneratorOctaves.func_76304_a`)
+### 4.1 Stages 2–5 — not started
 
-| Case | Values | Mismatches |
-|---|---|---|
-| `OCT16`: 16 octaves, 5×33×5 (the terrain shape) | 825 | **800** |
-| `SMALL`: 4 octaves, origin (−3,2,7), scales (0.5,1.5,0.25) | 12 | **8** |
+Nothing attempted yet for the `5×33×5` density grid, the `GenLayer` biome stack,
+caves and ravines, or populate. The reference world for all of them is generated
+and waiting.
 
-Value 0 of `OCT16` matches exactly (15691.06…), so the per-octave *weighting* is
-probably right and the bug is one detail of the *parameterisation*. Three
-readings tried, measured, all fail:
+### 4.2 What the noise fix needed downstream
 
-* factor halved per octave, amp = factor → 800/825 differ *(closest)*
-* factor doubled per octave → 825/825
-* amp pinned at 1.0 → 825/825
+Wiring in the exact noise changed the statistics of every noise field, and the
+climate thresholds and sampling frequencies in `biome.rs`/`terrain.rs` had been
+tuned to the old approximate noise. Two changes:
 
-Remaining suspects, in order of likelihood:
+* **Climate and height stacks use 2 octaves.** Vanilla weights each octave by
+  `1/amplitude`, so amplitudes run 1, 2, 4, … and a 5- or 16-octave stack
+  sampled at a point is nearly constant. Measured ranges over a 192-block
+  window: ±0.015 (4 octaves), ±0.02 (5), ±0.45 (2).
+* **Sampling frequencies up 3–5×.** At the old divisors the world crossed less
+  than one noise lattice cell per 192 blocks, so the climate was flat and every
+  column flooded.
 
-1. whether the generator's origin is `x * factor * scale` with `% 0x1000000`
-   applied **before** or **after** the fractional part is separated;
-2. whether the step is `scale * factor` or `scale` with the origin carrying the
-   scaling;
-3. whether `MathHelper.func_76124_d` is `floor` or a truncating cast (identical
-   for positive coordinates, different for negative ones — `SMALL` has a
-   negative origin on purpose).
-
-**Next experiment (do this first, it is cheap and decisive):** dump
-`Octaves(rnd, 2)` and `Octaves(rnd, 1)` on the *same* grid from Java and
-subtract. That isolates the second octave's contribution with no inference
-needed, pinning the parameterisation in one shot instead of three guesses.
-
-### 4.2 Stages 2–5 — not started
-
-Nothing was attempted for the `5×33×5` density grid, the `GenLayer` biome stack,
-caves/ravines, or populate, because stage 1 has to close first. The reference
-world for all of them is generated and waiting (see §5).
-
-### 4.3 Why the noise was not wired in anyway
-
-Swapping in the verified generator without the octave stack changes the magnitude
-of every noise field, and `biome.rs`'s climate thresholds are tuned to the old
-magnitudes. Wired in, the world became 96% land with almost no relief and the
-crate's own tests failed. That would have been a regression on a working crate,
-so it was reverted and the findings kept as documentation instead of shipped as
-code.
-
----
+Both are this crate's own design, not vanilla's, and were fitted against the
+preview. After the retune, seed 12345 over 320×320 blocks gives heights 63–122,
+59.7% of columns at/below sea level, and ten biomes.
 
 ## 5. The reference setup (reproducible)
 
@@ -280,10 +278,9 @@ world as a vanilla server. It does not, yet.
 
 ## 8. Recommended order of work
 
-1. **Close the octave stack** with the two-octave subtraction probe (§4.1), then
-   re-run the same diff until 825/825 match. Everything else depends on this.
-2. **Re-tune `biome.rs` scales** to the corrected noise magnitudes, and re-verify
-   the climate map still yields a sane land/water split.
+1. ~~Close the octave stack.~~ Done: 0 of 921 values differ (§3.2). The trick was
+   the stale y-lattice cache, not the parameterisation.
+2. ~~Re-tune `biome.rs` scales to the corrected noise.~~ Done (§4.2).
 3. **`terrain.rs` → the real `5×33×5` density grid** (`initializeNoiseField`),
    verified against the reference chunks' per-column surface heights.
 4. **`biome.rs` → the `GenLayer` stack** (25 classes), verified against the
@@ -294,3 +291,6 @@ world as a vanilla server. It does not, yet.
 
 Each stage should land with its mismatch count recorded in `VERIFICATION.md`
 before the next one starts.
+
+# Session
+- npx -y free-pi-cli@latest --session 01a25445-c149-7675-b12d-4f2faa45da73
