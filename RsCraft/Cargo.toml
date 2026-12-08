@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/rscraft-world",
+    "crates/rscraft-physics",
+    "crates/rscraft-render",
+    "crates/rscraft-worldgen",
+    "crates/rscraft-assets",
+    "crates/rscraft-items",
+    "crates/rscraft-protocol",
+    "crates/rscraft-save",
+    "crates/rscraft-light",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.lints.rust]
+unsafe_code = "deny"

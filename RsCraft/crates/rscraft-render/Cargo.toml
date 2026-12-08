@@ -1,0 +1,43 @@
+[package]
+name = "rscraft-render"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "RsCraft renderer: chunk meshing, a fly camera and a wgpu backend."
+
+[lib]
+# `cdylib` is what Android's NativeActivity loads; `rlib` is what the bin and
+# the tests link against.
+crate-type = ["rlib", "cdylib"]
+
+[features]
+# The GPU backend. Off, everything else still builds and the face-count tests
+# run on a machine with no GPU, no display and no Vulkan loader.
+default = ["gpu"]
+gpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
+
+[dependencies]
+rscraft-world = { path = "../rscraft-world" }
+rscraft-items = { path = "../rscraft-items" }
+rscraft-physics = { path = "../rscraft-physics" }
+rscraft-assets = { path = "../rscraft-assets" }
+glam = "0.30"
+log = "0.4"
+bytemuck = { version = "1.24", features = ["derive"], optional = true }
+pollster = { version = "0.4", optional = true }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "vulkan", "gles", "wgsl"], optional = true }
+# `android-native-activity` turns on winit's `android-activity` integration,
+# which supplies `ANativeActivity_onCreate` and calls our `android_main`.
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita", "android-native-activity"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+
+[[bin]]
+name = "rscraft"
+path = "src/bin/rscraft.rs"
+required-features = ["gpu"]
+
+[package.metadata.android]
+package-name = "dev.rscraft.play"

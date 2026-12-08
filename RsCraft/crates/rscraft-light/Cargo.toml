@@ -1,0 +1,17 @@
+[package]
+name = "rscraft-light"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "RsCraft 1.8.9 block light and sky light: initial lighting, incremental place/break updates, and propagation across chunk borders through a small LightBlocks trait. No renderer."
+
+[dependencies]
+rscraft-world = { path = "../rscraft-world" }
+
+[[bench]]
+name = "light"
+harness = false
+
+[lints]
+workspace = true
