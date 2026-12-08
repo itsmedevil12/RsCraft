@@ -245,3 +245,81 @@ without an NBT library): `b"RSCWREF1"`, `i64 seed`, `i32 count`, then per chunk
 
 Every stage should land with its mismatch count recorded here before the next
 begins.
+
+---
+
+## Appendix: 1.8.9's per-biome terrain parameters
+
+Extracted from the real jar with a probe (`probe/BiomeParams.java`), by reading
+`field_76748_D` (rootHeight) and `field_76749_E` (heightVariation) off every
+non-null entry of `func_150565_n()`, whose index is the biome id.
+
+These are **not** the `base_height` / `variation` values in `biome.rs`; those are
+this crate's own tuning. The density field blends the *vanilla* pair across a 5x5
+neighbourhood, weighted `10 / sqrt(dx^2 + dz^2 + 0.2)`, halving the weight of any
+biome whose rootHeight exceeds the centre biome's. That is why these numbers are
+needed before the density grid can be built.
+
+| id | name | rootHeight | heightVariation |
+|---|---|---|---|
+| 0 | Ocean | -1.000 | +0.100 |
+| 1 | Plains | +0.125 | +0.050 |
+| 2 | Desert | +0.125 | +0.050 |
+| 3 | Extreme Hills | +1.000 | +0.500 |
+| 4 | Forest | +0.100 | +0.200 |
+| 5 | Taiga | +0.200 | +0.200 |
+| 6 | Swampland | -0.200 | +0.100 |
+| 7 | River | -0.500 | +0.000 |
+| 8 | Hell | +0.100 | +0.200 |
+| 9 | The End | +0.100 | +0.200 |
+| 10 | FrozenOcean | -1.000 | +0.100 |
+| 11 | FrozenRiver | -0.500 | +0.000 |
+| 12 | Ice Plains | +0.125 | +0.050 |
+| 13 | Ice Mountains | +0.450 | +0.300 |
+| 14 | MushroomIsland | +0.200 | +0.300 |
+| 15 | MushroomIslandShore | +0.000 | +0.025 |
+| 16 | Beach | +0.000 | +0.025 |
+| 17 | DesertHills | +0.450 | +0.300 |
+| 18 | ForestHills | +0.450 | +0.300 |
+| 19 | TaigaHills | +0.450 | +0.300 |
+| 20 | Extreme Hills Edge | +0.800 | +0.300 |
+| 21 | Jungle | +0.100 | +0.200 |
+| 22 | JungleHills | +0.450 | +0.300 |
+| 23 | JungleEdge | +0.100 | +0.200 |
+| 24 | Deep Ocean | -1.800 | +0.100 |
+| 25 | Stone Beach | +0.100 | +0.800 |
+| 26 | Cold Beach | +0.000 | +0.025 |
+| 27 | Birch Forest | +0.100 | +0.200 |
+| 28 | Birch Forest Hills | +0.450 | +0.300 |
+| 29 | Roofed Forest | +0.100 | +0.200 |
+| 30 | Cold Taiga | +0.200 | +0.200 |
+| 31 | Cold Taiga Hills | +0.450 | +0.300 |
+| 32 | Mega Taiga | +0.200 | +0.200 |
+| 33 | Mega Taiga Hills | +0.450 | +0.300 |
+| 34 | Extreme Hills+ | +1.000 | +0.500 |
+| 35 | Savanna | +0.125 | +0.050 |
+| 36 | Savanna Plateau | +1.500 | +0.025 |
+| 37 | Mesa | +0.100 | +0.200 |
+| 38 | Mesa Plateau F | +1.500 | +0.025 |
+| 39 | Mesa Plateau | +1.500 | +0.025 |
+| 129 | Sunflower Plains | +0.125 | +0.050 |
+| 130 | Desert M | +0.225 | +0.250 |
+| 131 | Extreme Hills M | +1.000 | +0.500 |
+| 132 | Flower Forest | +0.100 | +0.400 |
+| 133 | Taiga M | +0.300 | +0.400 |
+| 134 | Swampland M | -0.100 | +0.300 |
+| 140 | Ice Plains Spikes | +0.425 | +0.450 |
+| 149 | Jungle M | +0.200 | +0.400 |
+| 151 | JungleEdge M | +0.200 | +0.400 |
+| 155 | Birch Forest M | +0.200 | +0.400 |
+| 156 | Birch Forest Hills M | +0.550 | +0.500 |
+| 157 | Roofed Forest M | +0.200 | +0.400 |
+| 158 | Cold Taiga M | +0.300 | +0.400 |
+| 160 | Mega Spruce Taiga | +0.200 | +0.200 |
+| 161 | Redwood Taiga Hills M | +0.200 | +0.200 |
+| 162 | Extreme Hills+ M | +1.000 | +0.500 |
+| 163 | Savanna M | +0.362 | +1.225 |
+| 164 | Savanna Plateau M | +1.050 | +1.213 |
+| 165 | Mesa (Bryce) | +0.100 | +0.200 |
+| 166 | Mesa Plateau F M | +0.450 | +0.300 |
+| 167 | Mesa Plateau M | +0.450 | +0.300 |
