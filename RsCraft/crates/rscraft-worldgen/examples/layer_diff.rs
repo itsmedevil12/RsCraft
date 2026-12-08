@@ -9,7 +9,7 @@
 
 use rscraft_worldgen::layer::{
     AddIsland, AddMushroomIsland, AddSnow, DeepOcean, Edge, EdgeMode, Island, LayerSource,
-    RemoveTooMuchOcean, RiverInit, Zoom,
+    BiomeLayer, RemoveTooMuchOcean, RiverInit, Zoom,
 };
 
 /// Builds the stack up to `stage`, mirroring `GenLayer.func_180781_a`.
@@ -72,6 +72,14 @@ fn build(stage: u8) -> Box<dyn LayerSource> {
     if stage >= 20 {
         layer = Box::new(RiverInit::new(100, layer));
     }
+    if stage >= 21 {
+        layer = Box::new(BiomeLayer::new(200, layer));
+    }
+    if stage >= 22 {
+        // func_75915_a(1000, parent, 2): two zooms seeded 1000 and 1001.
+        layer = Box::new(Zoom::new(1000, layer));
+        layer = Box::new(Zoom::new(1001, layer));
+    }
     layer
 }
 
@@ -98,7 +106,7 @@ fn main() {
     };
 
     let mut cases: Vec<(String, Vec<i32>, Vec<i32>)> = Vec::new();
-    for stage in 2u8..=20 {
+    for stage in 2u8..=22 {
         cases.push((
             format!("S{stage}"),
             expected(&text, &format!("S{stage}")),
@@ -106,14 +114,14 @@ fn main() {
         ));
     }
     cases.push((
-        "S20_NEG".to_string(),
-        expected(&text, "S20_NEG"),
-        run(20, -20, -12),
+        "S22_NEG".to_string(),
+        expected(&text, "S22_NEG"),
+        run(22, -20, -12),
     ));
     cases.push((
-        "S20_ODD".to_string(),
-        expected(&text, "S20_ODD"),
-        run(20, 3, 5),
+        "S22_ODD".to_string(),
+        expected(&text, "S22_ODD"),
+        run(22, 3, 5),
     ));
 
     let mut total = 0usize;

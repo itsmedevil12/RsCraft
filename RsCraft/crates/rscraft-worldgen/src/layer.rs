@@ -881,6 +881,91 @@ impl LayerSource for Smooth {
     }
 }
 
+/// Biome groups chosen for temperature class 1 (warm/temperate land).
+const GROUP_ICE: [i32; 6] = [2, 2, 2, 35, 35, 1];
+/// Class 2.
+const GROUP_DESERT: [i32; 6] = [4, 29, 3, 1, 27, 6];
+/// Class 3.
+const GROUP_COOL: [i32; 4] = [4, 3, 5, 1];
+/// Class 4.
+const GROUP_FROZEN: [i32; 4] = [12, 12, 12, 30];
+
+/// 1.8's `GenLayerBiome`: turns the temperature groups 1-4 that `AddSnow` and
+/// `Edge` produced into real biome ids.
+///
+/// Ids 0, 10 and 24 (ocean, frozen ocean, deep ocean) and 14 (mushroom island)
+/// pass through untouched. The variant bits 8-11 that `Edge::Special` packed in
+/// select the mutated biome for the group, which is why they are stripped and
+/// read before the lookup rather than discarded.
+pub struct BiomeLayer {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl BiomeLayer {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+}
+
+/// Ids that `GenLayerBiome` passes through unchanged.
+const fn is_water_or_river(id: i32) -> bool {
+    id == 0 || id == 10 || id == 24
+}
+
+impl LayerSource for BiomeLayer {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent = self.parent.get_ints(x, z, width, height);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+                let packed = parent[(column + row * width) as usize];
+                let variant = (packed & 3840) >> 8;
+                let group = packed & !3840;
+
+                let value = if is_water_or_river(group) || group == 14 {
+                    group
+                } else if group == 1 {
+                    if variant > 0 {
+                        if self.layer.next_int(3) == 0 { 39 } else { 38 }
+                    } else {
+                        GROUP_ICE[self.layer.next_int(6) as usize]
+                    }
+                } else if group == 2 {
+                    if variant > 0 {
+                        21
+                    } else {
+                        GROUP_DESERT[self.layer.next_int(6) as usize]
+                    }
+                } else if group == 3 {
+                    if variant > 0 {
+                        32
+                    } else {
+                        GROUP_COOL[self.layer.next_int(4) as usize]
+                    }
+                } else if group == 4 {
+                    GROUP_FROZEN[self.layer.next_int(4) as usize]
+                } else {
+                    14
+                };
+                out[(column + row * width) as usize] = value;
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
