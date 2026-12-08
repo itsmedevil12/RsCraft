@@ -15,8 +15,8 @@
 
 use crate::mesh::LightSource;
 use rscraft_light::{LightChunk, LightEngine};
+use rscraft_world::CHUNK_HEIGHT;
 use rscraft_world::world::{ChunkPos, World};
-use rscraft_world::{CHUNK_HEIGHT, CHUNK_SIZE};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
@@ -28,7 +28,7 @@ impl LightSource for LightEngine {
     fn light(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
         // A face just outside the loaded world sees open sky, so the world does
         // not turn black at its border.
-        if y < 0 || y >= CHUNK_HEIGHT as i32 {
+        if y < 0 || y >= CHUNK_HEIGHT as i32 || !self.has_chunk(ChunkPos::of(x, z)) {
             return (UNLOADED_SKY, 0);
         }
         (self.sky(x, y, z), self.block_light(x, y, z))
@@ -70,9 +70,7 @@ impl LightingPool {
                 .name(format!("rscraft-light-{i}"))
                 .spawn(move || {
                     while let Ok(job) = job_rx.recv() {
-                        if let Some(light) =
-                            LightEngine::bake_chunk(&*job.world, job.cx, job.cz)
-                        {
+                        if let Some(light) = LightEngine::bake_chunk(&*job.world, job.cx, job.cz) {
                             let _ = result_tx.send(BakedChunk {
                                 pos: ChunkPos::new(job.cx, job.cz),
                                 light,
@@ -170,12 +168,6 @@ pub fn light_neighbourhood(pos: ChunkPos) -> Vec<ChunkPos> {
     neighbourhood(pos, 1)
 }
 
-/// The world's horizontal size in chunks, for logs.
-pub fn chunk_area(world: &World) -> usize {
-    let _ = CHUNK_SIZE;
-    world.chunks().count()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,8 +207,8 @@ mod tests {
         assert_eq!(got.len(), wanted.len());
 
         for baked in got {
-            let direct = LightEngine::bake_chunk(&world, baked.pos.x, baked.pos.z)
-                .expect("chunk is loaded");
+            let direct =
+                LightEngine::bake_chunk(&world, baked.pos.x, baked.pos.z).expect("chunk is loaded");
             assert_eq!(
                 baked.light.sky_nibbles(),
                 direct.sky_nibbles(),

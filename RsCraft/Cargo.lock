@@ -1711,6 +1711,7 @@ dependencies = [
  "pollster",
  "rscraft-assets",
  "rscraft-items",
+ "rscraft-light",
  "rscraft-physics",
  "rscraft-world",
  "wgpu",

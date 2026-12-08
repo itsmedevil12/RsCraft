@@ -263,6 +263,84 @@ impl Overlay {
     }
 }
 
+/// Debug time-of-day slider geometry, in pixels.
+///
+/// A short horizontal track across the top of the screen with a round knob.
+/// [`Self::hit`] is generous around the track so a thumb does not have to land
+/// exactly on the 4-pixel bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DaylightSlider {
+    pub x0: f32,
+    pub x1: f32,
+    pub y: f32,
+    pub radius: f32,
+}
+
+impl DaylightSlider {
+    /// Places the slider for a `width` x `height` surface.
+    pub fn new(width: f32, height: f32) -> Self {
+        let width = width.max(1.0);
+        let height = height.max(1.0);
+        let radius = (height * 0.016).clamp(6.0, 18.0);
+        let margin = (width.min(height) * 0.05).clamp(12.0, 40.0);
+        let x0 = (width * 0.34).max(margin + radius);
+        let x1 = (width * 0.66)
+            .min(width - margin - radius)
+            .max(x0 + radius * 2.0);
+        Self {
+            x0,
+            x1,
+            y: margin + radius,
+            radius,
+        }
+    }
+
+    /// Whether a touch/click at `(x, y)` is on the slider.
+    pub fn hit(&self, (x, y): (f64, f64)) -> bool {
+        let reach = f64::from(self.radius * 2.5);
+        x >= f64::from(self.x0 - self.radius * 2.0)
+            && x <= f64::from(self.x1 + self.radius * 2.0)
+            && (y - f64::from(self.y)).abs() <= reach
+    }
+
+    /// The daylight value a touch at `x` selects, clamped to `0..=1`.
+    pub fn value_at(&self, x: f64) -> f32 {
+        ((x as f32 - self.x0) / (self.x1 - self.x0).max(1.0)).clamp(0.0, 1.0)
+    }
+
+    /// Draws the track and knob. `value` is the daylight scale, 1 noon.
+    pub fn draw(&self, out: &mut Overlay, size: (f32, f32), value: f32) {
+        let value = value.clamp(0.0, 1.0);
+        out.rect(
+            size,
+            self.x0 - self.radius,
+            self.y - 2.0,
+            self.x1 + self.radius,
+            self.y + 2.0,
+            [0, 0, 0, 120],
+        );
+        out.rect(
+            size,
+            self.x0,
+            self.y - 2.0,
+            self.x0 + (self.x1 - self.x0) * value,
+            self.y + 2.0,
+            [255, 226, 140, 225],
+        );
+        let kx = self.x0 + (self.x1 - self.x0) * value;
+        out.ring(
+            size,
+            kx,
+            self.y,
+            self.radius,
+            self.radius + 2.0,
+            16,
+            [30, 30, 30, 190],
+        );
+        out.disc(size, kx, self.y, self.radius, 16, [255, 252, 235, 240]);
+    }
+}
+
 /// Seven-segment bit masks for the digits 0..=9.
 const SEGMENTS: [u8; 10] = [
     0b011_1111, // 0: a b c d e f
@@ -367,6 +445,31 @@ mod tests {
         let mut twelve = Overlay::new();
         twelve.number(SIZE, 0.0, 0.0, 40.0, 12, [255; 4]);
         assert_eq!(twelve.triangles(), (2 + 5) * 2);
+    }
+
+    #[test]
+    fn the_daylight_slider_spans_the_top_and_maps_x_to_value() {
+        let s = DaylightSlider::new(1000.0, 500.0);
+        assert!(s.y < 100.0);
+        assert!(s.x0 < s.x1);
+        assert_eq!(s.value_at(f64::from(s.x0)), 0.0);
+        assert_eq!(s.value_at(f64::from(s.x1)), 1.0);
+        assert_eq!(s.value_at(0.0), 0.0);
+        assert_eq!(s.value_at(5000.0), 1.0);
+        let mid = f64::from((s.x0 + s.x1) * 0.5);
+        assert!((s.value_at(mid) - 0.5).abs() < 1e-5);
+        assert!(s.hit((mid, f64::from(s.y))));
+        assert!(!s.hit((mid, 400.0)));
+    }
+
+    #[test]
+    fn a_daylight_slider_never_puts_its_knob_off_screen() {
+        for (w, h) in [(320.0, 200.0), (2400.0, 1080.0), (100.0, 100.0)] {
+            let s = DaylightSlider::new(w, h);
+            assert!(s.x0 - s.radius >= 0.0, "{w}x{h}: {s:?}");
+            assert!(s.x1 + s.radius <= w, "{w}x{h}: {s:?}");
+            assert!(s.y + s.radius <= h, "{w}x{h}: {s:?}");
+        }
     }
 
     #[test]

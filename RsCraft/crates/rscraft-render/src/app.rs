@@ -19,10 +19,11 @@
 use crate::backend::{FrameView, RenderBackend};
 use crate::break_progress::{BreakKey, BreakProgress};
 use crate::camera::{FlyCamera, FlyInput};
-use crate::chunkmeshes::{ChunkMeshes, affected_chunks};
+use crate::chunkmeshes::ChunkMeshes;
 use crate::collision::{WorldCollision, block_collision_boxes};
 use crate::gpu::WgpuBackend;
 use crate::inventory_ui::{InventoryLayout, InventoryScreen, draw_inventory};
+use crate::lighting::{LightingPool, light_neighbourhood, snapshot};
 use crate::loader::{Loader, Stage};
 use crate::mesh::Mesh;
 use crate::rng::Rng;
@@ -30,16 +31,18 @@ use crate::shapes;
 use crate::targeting::{self, REACH_CREATIVE, REACH_SURVIVAL};
 use crate::textures::Textures;
 use crate::touch::{TouchInput, TouchLayout, draw_hotbar};
-use crate::ui::Overlay;
+use crate::ui::{DaylightSlider, Overlay};
 use glam::{Mat4, Vec3, Vec4};
 use rscraft_items::{
     Inventory, ItemId, ItemStack, block as item_block, block_state, break_ticks, roll_drops,
     wear_on_break,
 };
+use rscraft_light::LightEngine;
 use rscraft_physics::{Input as MoveInput, Player};
 use rscraft_world::flat::flat_world;
 use rscraft_world::world::{ChunkPos, local};
 use rscraft_world::{Block, CHUNK_HEIGHT};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -244,6 +247,27 @@ struct State {
     load_error: Option<String>,
     /// Seconds since startup, for the progress spinner.
     spinner: f32,
+    /// Sky and block light, updated incrementally after the initial bake.
+    light: LightEngine,
+    /// Two worker threads baking the initial chunk light.
+    lighting: LightingPool,
+    /// Chunks whose worker-baked light has been installed.
+    lit: BTreeSet<ChunkPos>,
+    /// Blocks edited in a chunk before its worker light arrived, replayed then.
+    pending_edits: BTreeMap<ChunkPos, Vec<(i32, i32, i32)>>,
+    /// Chunks whose mesh must be rebuilt because their light changed.
+    light_dirty: BTreeSet<ChunkPos>,
+    /// True once the first worker bake has finished, so edits can go straight
+    /// to the incremental engine.
+    initial_lighting_done: bool,
+    /// An edit raced the initial bake; relight from the live world when idle.
+    relight_when_idle: bool,
+    /// Debug time of day: 1 noon, 0 night. Only scales sky light.
+    daylight: f32,
+    /// Where the debug slider is drawn and hit-tested.
+    slider: DaylightSlider,
+    /// The touch id currently dragging the slider, if any.
+    slider_touch: Option<u64>,
 }
 
 impl State {
@@ -266,13 +290,88 @@ impl State {
     }
 
     /// Re-meshes the chunks an edit at `(x, z)` affects and re-uploads the mesh.
+    ///
+    /// The whole 3x3 chunk neighbourhood is rebuilt, not just
+    /// [`affected_chunks`]: one block edit can change light up to 15 blocks
+    /// away, which reaches the diagonal chunks too.
     fn remesh_after_edit(&mut self, x: i32, z: i32) {
-        let dirty = affected_chunks(x, z);
+        let pos = ChunkPos::of(x, z);
+        let mut dirty = light_neighbourhood(pos);
+        dirty.retain(|cp| self.world.chunk(*cp).is_some());
         self.meshes
-            .remesh_with(&self.world, &dirty, self.textures.as_ref());
+            .remesh_with_light(&self.world, &dirty, self.textures.as_ref(), &self.light);
+        self.upload_mesh();
+    }
+
+    fn upload_mesh(&mut self) {
         let combined: Mesh = self.meshes.combined();
         if let Err(e) = self.backend.set_mesh(&combined) {
             log::error!("set_mesh: {e}");
+        }
+    }
+
+    /// Rebuilds the meshes queued by [`Self::poll_lighting`], once per frame.
+    fn flush_light_dirty(&mut self) {
+        if self.light_dirty.is_empty() {
+            return;
+        }
+        let dirty: Vec<ChunkPos> = self.light_dirty.iter().copied().collect();
+        self.light_dirty.clear();
+        self.meshes
+            .remesh_with_light(&self.world, &dirty, self.textures.as_ref(), &self.light);
+        self.upload_mesh();
+    }
+
+    /// Installs finished worker lights and re-meshes what they changed.
+    ///
+    /// Runs once a frame. The workers baked a snapshot, so an edit made while
+    /// they ran is not in their result: such edits are queued in
+    /// `pending_edits` and replayed here, and an edit that raced the *first*
+    /// bake triggers one live relight when the queue drains.
+    fn poll_lighting(&mut self) {
+        let mut installed = false;
+        while let Some(baked) = self.lighting.poll() {
+            installed = true;
+            self.light
+                .install_chunk(&self.world, baked.pos, baked.light);
+            self.lit.insert(baked.pos);
+            if let Some(edits) = self.pending_edits.remove(&baked.pos) {
+                for (x, y, z) in edits {
+                    self.light.on_block_changed(&self.world, x, y, z);
+                }
+            }
+            // A face samples light from the cell in front of it, which may be
+            // in a neighbour, so all nine chunks around a new light need work.
+            for cp in light_neighbourhood(baked.pos) {
+                if self.world.chunk(cp).is_some() {
+                    self.light_dirty.insert(cp);
+                }
+            }
+        }
+        if installed {
+            self.flush_light_dirty();
+        }
+
+        if self.lighting.pending() == 0 {
+            if self.relight_when_idle {
+                // The snapshot the workers read predates an edit. The live
+                // world is small and `relight_all` is fast; correctness wins.
+                self.light.relight_all(&self.world);
+                self.pending_edits.clear();
+                self.relight_when_idle = false;
+                for cp in self.meshes.positions() {
+                    self.light_dirty.insert(cp);
+                }
+                self.flush_light_dirty();
+            }
+            if !self.initial_lighting_done {
+                self.initial_lighting_done = true;
+                log::info!(
+                    "lighting ready: {} chunk(s) on {} worker thread(s)",
+                    self.lit.len(),
+                    self.lighting.threads()
+                );
+            }
         }
     }
 
@@ -283,6 +382,14 @@ impl State {
         let pos = ChunkPos::of(x, z);
         if let Some(chunk) = self.world.chunk_mut(pos) {
             chunk.set(local(x), y as usize, local(z), block);
+            if self.initial_lighting_done {
+                self.light.on_block_changed(&self.world, x, y, z);
+            } else {
+                // The worker bake does not have this edit; replay it when the
+                // chunk's light arrives, and relight once if it raced the bake.
+                self.pending_edits.entry(pos).or_default().push((x, y, z));
+                self.relight_when_idle = true;
+            }
             self.remesh_after_edit(x, z);
         }
     }
@@ -494,6 +601,25 @@ impl ApplicationHandler for App {
         let world = flat_world(FLAT_RADIUS);
         let meshes = ChunkMeshes::build(&world);
         let mesh = meshes.combined();
+
+        // Light the world on two worker threads. They read one shared snapshot,
+        // so queueing every chunk costs one world clone; the results arrive over
+        // the next frames and each one re-meshes its chunk and neighbours.
+        let mut lighting = LightingPool::new(2);
+        let shared = snapshot(&world);
+        let mut light_chunks: Vec<ChunkPos> = world
+            .chunks()
+            .map(|c| ChunkPos::new(c.x(), c.z()))
+            .collect();
+        light_chunks.sort();
+        for pos in &light_chunks {
+            lighting.request(shared.clone(), pos.x, pos.z);
+        }
+        log::info!(
+            "lighting {} chunk(s) on {} worker thread(s)",
+            light_chunks.len(),
+            lighting.threads()
+        );
         log::info!(
             "{} chunk(s), {} faces, {} vertices, {} indices, {} KiB of vertex data",
             world.len(),
@@ -556,6 +682,16 @@ impl ApplicationHandler for App {
             load_stage: Stage::Preparing,
             load_error: None,
             spinner: 0.0,
+            light: LightEngine::new(),
+            lighting,
+            lit: BTreeSet::new(),
+            pending_edits: BTreeMap::new(),
+            light_dirty: BTreeSet::new(),
+            initial_lighting_done: false,
+            relight_when_idle: false,
+            daylight: 1.0,
+            slider: DaylightSlider::new(width as f32, height as f32),
+            slider_touch: None,
         };
         state.player.yaw = mc_yaw_degrees(state.camera.yaw);
         {
@@ -632,6 +768,17 @@ impl ApplicationHandler for App {
                     }
                     return;
                 }
+                if key_state == ElementState::Pressed {
+                    match code {
+                        KeyCode::BracketLeft => {
+                            state.daylight = (state.daylight - 0.05).max(0.0);
+                        }
+                        KeyCode::BracketRight => {
+                            state.daylight = (state.daylight + 0.05).min(1.0);
+                        }
+                        _ => {}
+                    }
+                }
                 if state.screen.open {
                     return;
                 }
@@ -682,7 +829,10 @@ impl ApplicationHandler for App {
                 let pos = (touch.location.x, touch.location.y);
                 match touch.phase {
                     TouchPhase::Started => {
-                        if state.screen.open {
+                        if !state.screen.open && state.slider.hit(pos) {
+                            state.slider_touch = Some(touch.id);
+                            state.daylight = state.slider.value_at(pos.0);
+                        } else if state.screen.open {
                             let (w, h) = state.backend.size();
                             let layout =
                                 InventoryLayout::new(w as f32, h as f32, state.screen.craft_size);
@@ -696,14 +846,22 @@ impl ApplicationHandler for App {
                         }
                     }
                     TouchPhase::Moved => {
-                        if !state.screen.open
+                        if state.slider_touch == Some(touch.id) {
+                            state.daylight = state.slider.value_at(pos.0);
+                        } else if !state.screen.open
                             && let Some((dx, dy)) =
                                 state.touch.moved(touch.id, pos, TOUCH_SENSITIVITY)
                         {
                             state.camera.look(dx, dy);
                         }
                     }
-                    TouchPhase::Ended | TouchPhase::Cancelled => state.touch.up(touch.id),
+                    TouchPhase::Ended | TouchPhase::Cancelled => {
+                        if state.slider_touch == Some(touch.id) {
+                            state.slider_touch = None;
+                        } else {
+                            state.touch.up(touch.id);
+                        }
+                    }
                 }
             }
             WindowEvent::TouchpadPressure { .. } => {}
@@ -723,7 +881,12 @@ impl ApplicationHandler for App {
 
                 let (width, height) = state.backend.size();
                 state.layout = TouchLayout::new(width as f32, height as f32);
+                state.slider = DaylightSlider::new(width as f32, height as f32);
                 state.spinner += frame_dt;
+
+                // Install any light baked since the last frame. This can
+                // re-mesh chunks, so it runs before the frame's draw setup.
+                state.poll_lighting();
 
                 // Finish the background asset load if it is done. The atlas is
                 // uploaded and the world re-meshed once, then the loader is
@@ -748,8 +911,11 @@ impl ApplicationHandler for App {
                                 log::error!("set_atlas: {e}");
                             }
                             state.textures = Some(textures);
-                            state.meshes =
-                                ChunkMeshes::build_with(&state.world, state.textures.as_ref());
+                            state.meshes = ChunkMeshes::build_with_light(
+                                &state.world,
+                                state.textures.as_ref(),
+                                &state.light,
+                            );
                             let combined = state.meshes.combined();
                             if let Err(e) = state.backend.set_mesh(&combined) {
                                 log::error!("set_mesh: {e}");
@@ -884,6 +1050,9 @@ impl ApplicationHandler for App {
                 }
 
                 draw_fps(&mut state.overlay, pixel_screen, state.fps);
+                state
+                    .slider
+                    .draw(&mut state.overlay, pixel_screen, state.daylight);
 
                 // A first-run download (Android) or a cold bake shows a progress
                 // screen over everything until the textures are ready.
@@ -896,7 +1065,8 @@ impl ApplicationHandler for App {
                     );
                 }
 
-                let view = FrameView::new(view_proj, state.camera.pos);
+                let view =
+                    FrameView::new(view_proj, state.camera.pos).with_daylight(state.daylight);
                 if let Err(e) = state.backend.render(&view, &state.overlay) {
                     log::error!("render: {e}");
                 }
@@ -926,6 +1096,7 @@ impl ApplicationHandler for App {
             state.prev_craft_button = false;
             state.prev_place_button = false;
             state.break_held = false;
+            state.slider_touch = None;
         }
     }
 
