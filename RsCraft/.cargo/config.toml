@@ -1,7 +1,0 @@
-# Android builds link through the NDK's clang driver and its API 24 stubs.
-# `ANDROID_NDK_HOME` is set by tools/build_apk.sh.
-[target.aarch64-linux-android]
-linker = "aarch64-linux-android24-clang"
-
-[target.x86_64-linux-android]
-linker = "x86_64-linux-android24-clang"

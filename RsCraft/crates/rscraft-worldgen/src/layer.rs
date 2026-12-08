@@ -171,9 +171,19 @@ pub trait LayerSource {
     fn init_world_seed(&mut self, seed: i64);
 }
 
+/// Chains: a boxed source is itself a source, so a layer stack can be built up
+/// without naming every intermediate type.
+impl LayerSource for Box<dyn LayerSource> {
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        (**self).get_ints(x, z, width, height)
+    }
+    fn init_world_seed(&mut self, seed: i64) {
+        (**self).init_world_seed(seed)
+    }
+}
+
 /// 1.8's `GenLayerIsland`: mostly ocean, with land where a 1-in-10 draw hits, and
 /// the tile covering the origin forced to land so a world has somewhere to spawn.
-#[derive(Clone, Debug)]
 pub struct Island {
     layer: Layer,
 }
@@ -305,6 +315,143 @@ impl Zoom {
             let dst = (row * width) as usize;
             out[dst..dst + width as usize]
                 .copy_from_slice(&tmp[src as usize..(src + width) as usize]);
+        }
+        out
+    }
+}
+
+/// 1.8's `GenLayerAddIsland`: grows land outward, and occasionally drops a lone
+/// land cell into the ocean.
+///
+/// Two details decide the output and both are easy to miss: `nextInt(count++)`
+/// only runs when the neighbour is non-zero (`&&` short-circuits, so `count`
+/// does not advance either), and node id 4 (`MUSHROOM_ISLAND`) is preserved
+/// through the thinning instead of becoming ocean.
+pub struct AddIsland {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl AddIsland {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+}
+
+impl LayerSource for AddIsland {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                let corner_nw = parent[(column + (row) * parent_width) as usize];
+                let corner_ne = parent[(column + 2 + (row) * parent_width) as usize];
+                let corner_sw = parent[(column + (row + 2) * parent_width) as usize];
+                let corner_se = parent[(column + 2 + (row + 2) * parent_width) as usize];
+                let centre = parent[(column + 1 + (row + 1) * parent_width) as usize];
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+
+                let index = (column + row * width) as usize;
+                let all_water = corner_nw == 0 && corner_ne == 0 && corner_sw == 0 && corner_se == 0;
+
+                if centre != 0 || all_water {
+                    if centre > 0 && (corner_nw == 0 || corner_ne == 0 || corner_sw == 0 || corner_se == 0) {
+                        out[index] = if self.layer.next_int(5) == 0 {
+                            if centre == 4 { 4 } else { 0 }
+                        } else {
+                            centre
+                        };
+                    } else {
+                        out[index] = centre;
+                    }
+                } else {
+                    // Count the land neighbours, choosing one as it goes. The
+                    // bound grows only when a neighbour is actually considered,
+                    // because `&&` short-circuits.
+                    let mut count = 1;
+                    let mut chosen = 1;
+                    for corner in [corner_nw, corner_ne, corner_sw, corner_se] {
+                        if corner != 0 {
+                            if self.layer.next_int(count) == 0 {
+                                chosen = corner;
+                            }
+                            count += 1;
+                        }
+                    }
+                    out[index] = if self.layer.next_int(3) == 0 {
+                        chosen
+                    } else if chosen == 4 {
+                        4
+                    } else {
+                        0
+                    };
+                }
+            }
+        }
+        out
+    }
+}
+
+/// 1.8's `GenLayerRemoveTooMuchOcean`: fills a 1-in-2 chance of ocean that is
+/// surrounded on all four sides by ocean.
+pub struct RemoveTooMuchOcean {
+    layer: Layer,
+    parent: Box<dyn LayerSource>,
+}
+
+impl RemoveTooMuchOcean {
+    pub fn new(seed: i64, parent: impl LayerSource + 'static) -> Self {
+        Self {
+            layer: Layer::new(seed),
+            parent: Box::new(parent),
+        }
+    }
+}
+
+impl LayerSource for RemoveTooMuchOcean {
+    fn init_world_seed(&mut self, seed: i64) {
+        self.layer.init_world_seed(seed);
+        self.parent.init_world_seed(seed);
+    }
+
+    fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
+        let parent_width = width + 2;
+        let parent = self.parent.get_ints(x - 1, z - 1, width + 2, height + 2);
+        let mut out = vec![0i32; (width * height) as usize];
+
+        for row in 0..height {
+            for column in 0..width {
+                let north = parent[(column + 1 + row * parent_width) as usize];
+                let east = parent[(column + 2 + (row + 1) * parent_width) as usize];
+                let west = parent[(column + (row + 1) * parent_width) as usize];
+                let south = parent[(column + 1 + (row + 2) * parent_width) as usize];
+                let centre = parent[(column + 1 + (row + 1) * parent_width) as usize];
+
+                out[(column + row * width) as usize] = centre;
+                self.layer
+                    .init_chunk_seed(i64::from(column + x), i64::from(row + z));
+
+                if centre == 0
+                    && north == 0
+                    && east == 0
+                    && west == 0
+                    && south == 0
+                    && self.layer.next_int(2) == 0
+                {
+                    out[(column + row * width) as usize] = 1;
+                }
+            }
         }
         out
     }

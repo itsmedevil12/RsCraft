@@ -4,10 +4,45 @@
 //! cargo run -p rscraft-worldgen --example layer_diff -- <reference.txt>
 //! ```
 //!
-//! Exits non-zero on any difference, so it can gate the layer stack as it is
-//! built up one class at a time.
+//! The reference is a dump of the real chain after every stage, so a mismatch
+//! names the layer that caused it. Exits non-zero on any difference.
 
-use rscraft_worldgen::layer::{Island, LayerSource, Zoom};
+use rscraft_worldgen::layer::{
+    AddIsland, Island, LayerSource, RemoveTooMuchOcean, Zoom,
+};
+
+/// Builds the stack up to `stage`, mirroring `GenLayer.func_180781_a`.
+fn build(stage: u8) -> Box<dyn LayerSource> {
+    let mut layer: Box<dyn LayerSource> = Box::new(Island::new(1));
+    if stage >= 2 {
+        layer = Box::new(Zoom::fuzzy(2000, layer));
+    }
+    if stage >= 3 {
+        layer = Box::new(AddIsland::new(1, layer));
+    }
+    if stage >= 4 {
+        layer = Box::new(Zoom::new(2001, layer));
+    }
+    if stage >= 5 {
+        layer = Box::new(AddIsland::new(2, layer));
+    }
+    if stage >= 6 {
+        layer = Box::new(AddIsland::new(50, layer));
+    }
+    if stage >= 7 {
+        layer = Box::new(AddIsland::new(70, layer));
+    }
+    if stage >= 8 {
+        layer = Box::new(RemoveTooMuchOcean::new(2, layer));
+    }
+    layer
+}
+
+fn run(stage: u8, x: i32, z: i32) -> Vec<i32> {
+    let mut layer = build(stage);
+    layer.init_world_seed(12345);
+    layer.get_ints(x, z, 16, 16)
+}
 
 fn main() {
     let path = match std::env::args().nth(1) {
@@ -25,30 +60,23 @@ fn main() {
         }
     };
 
-    let mut cases: Vec<(&str, Vec<i32>, Vec<i32>)> = Vec::new();
-
-    let mut island = Island::new(1);
-    island.init_world_seed(12345);
-    cases.push(("ISLAND_0", expected(&text, "ISLAND_0"), island.get_ints(0, 0, 16, 16)));
-
-    let mut island = Island::new(1);
-    island.init_world_seed(12345);
+    let mut cases: Vec<(String, Vec<i32>, Vec<i32>)> = Vec::new();
+    for stage in 2u8..=8 {
+        cases.push((
+            format!("S{stage}"),
+            expected(&text, &format!("S{stage}")),
+            run(stage, 0, 0),
+        ));
+    }
     cases.push((
-        "ISLAND_NEG",
-        expected(&text, "ISLAND_NEG"),
-        island.get_ints(-8, -8, 16, 16),
+        "S8_NEG".to_string(),
+        expected(&text, "S8_NEG"),
+        run(8, -20, -12),
     ));
-
-    let mut zoom = Zoom::new(2001, Island::new(1));
-    zoom.init_world_seed(12345);
-    cases.push(("ZOOM", expected(&text, "ZOOM"), zoom.get_ints(0, 0, 16, 16)));
-
-    let mut zoom = Zoom::new(2001, Island::new(1));
-    zoom.init_world_seed(12345);
     cases.push((
-        "ZOOM_OFF",
-        expected(&text, "ZOOM_OFF"),
-        zoom.get_ints(3, 5, 16, 16),
+        "S8_ODD".to_string(),
+        expected(&text, "S8_ODD"),
+        run(8, 3, 5),
     ));
 
     let mut total = 0usize;
@@ -58,8 +86,7 @@ fn main() {
     for (name, want, got) in &cases {
         if want.len() != got.len() {
             println!(
-                "{:<11} SKIP  reference {} values, this crate {}",
-                name,
+                "{name:<7} SKIP  reference {} values, this crate {}",
                 want.len(),
                 got.len()
             );
@@ -70,17 +97,17 @@ fn main() {
         total += want.len();
         mismatches += count;
         if count == 0 {
-            println!("{:<11} OK    {:>4} cells identical", name, want.len());
+            println!("{name:<7} OK    {:>4} cells identical", want.len());
         } else {
             failed = true;
-            println!("{:<11} FAIL  {count} of {} cells differ", name, want.len());
+            println!("{name:<7} FAIL  {count} of {} cells differ", want.len());
             if let Some((index, (a, b))) = want
                 .iter()
                 .zip(got)
                 .enumerate()
                 .find(|(_, (a, b))| a != b)
             {
-                println!("            first at {index}: 1.8.9 {a}, this crate {b}");
+                println!("        first at {index}: 1.8.9 {a}, this crate {b}");
             }
         }
     }
