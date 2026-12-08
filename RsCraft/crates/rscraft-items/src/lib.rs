@@ -17,14 +17,18 @@
 //!   block in this table), so [`ItemId::LOG`] is both the block and its stack.
 //! * [`ItemStack`] carries `count` and `damage`; there is no NBT. The damage
 //!   field doubles as the pre-flattening metadata value, exactly as 1.8's
-//!   `ItemStack` does.
+//!   `ItemStack` does, and as durability for tools and armour.
 //! * Mining is the 1.8 `getPlayerRelativeBlockHardness` formula with a
 //!   `canHarvestBlock` check. Enchantments, potions, water and airborne
-//!   penalties are not modelled; see [`mining`].
+//!   penalties are not modelled; see [`mining`]. Tool wear (1 point per broken
+//!   non-zero-hardness block) is [`wear_on_break`].
 //! * Crafting is `ShapedRecipes` (which, in 1.8, always also accepts the
 //!   mirror image) and `ShapelessRecipes`, matched against a 3×3 grid.
-//! * Furnace smelting, drops, food, durability wear and armour toughness are
-//!   out of scope.
+//! * Block drops are the unenchanted 1.8.9 tables; [`drops`] notes where
+//!   Fortune, Silk Touch, shears or metadata variants are not modelled.
+//! * Smelting is the `FurnaceRecipes` table for the items in this crate; fuel
+//!   burn times and the furnace tick loop are out of scope.
+//! * Food/hunger, armour toughness and enchantments are out of scope.
 //!
 //! # Uncertain values
 //!
@@ -36,9 +40,11 @@
 
 pub mod block;
 pub mod crafting;
+pub mod drops;
 pub mod inventory;
 pub mod item;
 pub mod mining;
+pub mod smelting;
 pub mod stack;
 
 pub use block::{BlockFacts, block, blocks};
@@ -46,9 +52,11 @@ pub use crafting::{
     CraftingGrid, Ingredient, Recipe, ShapedRecipe, ShapelessRecipe, craft, craft_and_consume,
     recipes,
 };
+pub use drops::{DropGroup, DropTable, WeightedDrop, block_drops, roll_drops};
 pub use inventory::{ARMOR_SLOTS, HOTBAR_SLOTS, Inventory, MAIN_SLOTS, TOTAL_SLOTS};
 pub use item::{ArmorSlot, ItemDef, ItemId, Tool, ToolKind, ToolTier, item, items};
-pub use mining::{break_seconds, break_ticks, can_harvest};
+pub use mining::{break_seconds, break_ticks, can_harvest, wear_on_break};
+pub use smelting::{SmeltingRecipe, smelt, smelting, smelting_recipes};
 pub use stack::ItemStack;
 
 /// How much a value can be trusted.
@@ -100,7 +108,9 @@ pub fn uncertain() -> impl Iterator<Item = (&'static str, &'static str)> {
     let items = items()
         .iter()
         .filter_map(|i| i.certainty.reason().map(|reason| (i.name, reason)));
-    blocks.chain(items)
+    let drops = drops::uncertain();
+    let smelting = smelting::uncertain();
+    blocks.chain(items).chain(drops).chain(smelting)
 }
 
 #[cfg(test)]

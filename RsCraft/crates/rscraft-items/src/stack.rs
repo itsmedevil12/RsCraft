@@ -4,7 +4,7 @@
 //! pre-flattening metadata value for blocks and items, exactly as 1.8's single
 //! `ItemStack` field is used. NBT is out of scope.
 
-use crate::item::{ItemId, stack_size};
+use crate::item::{ItemId, item, stack_size};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ItemStack {
@@ -51,6 +51,43 @@ impl ItemStack {
     /// The largest stack this item allows (64 for block items).
     pub fn max_stack_size(self) -> u8 {
         stack_size(self.item)
+    }
+
+    /// This item's maximum damage (0 when it has no durability).
+    pub fn max_damage(self) -> u16 {
+        item(self.item).map_or(0, |def| def.max_damage)
+    }
+
+    /// Whether this stack has durability to lose (tools and armour).
+    pub fn is_damageable(self) -> bool {
+        self.max_damage() > 0
+    }
+
+    /// Apply `amount` points of durability wear, returning `true` if the stack
+    /// broke.
+    ///
+    /// This follows 1.8 `ItemStack.func_96631_a` exactly: damage is added and
+    /// the stack breaks only when the total is **greater than** the maximum
+    /// damage, not when it reaches it. The decompiled method returns
+    /// `this.field_77991_e > this.func_77958_k()`; a probe against the official
+    /// 1.8.9 jar confirms an iron pickaxe (max 250) survives at 250 damage and
+    /// breaks on point 251, and a diamond pickaxe (max 1561) breaks on 1562.
+    ///
+    /// On a break the count is decremented (vanilla then zeroes it if it went
+    /// negative) and the damage is reset. Creative mode and Unbreaking are not
+    /// modelled.
+    pub fn damage_item(&mut self, amount: u16) -> bool {
+        if amount == 0 || self.is_empty() || !self.is_damageable() {
+            return false;
+        }
+        self.damage = self.damage.saturating_add(amount);
+        if self.damage > self.max_damage() {
+            self.count = self.count.saturating_sub(1);
+            self.damage = 0;
+            true
+        } else {
+            false
+        }
     }
 
     /// Vanilla's `ItemStack.areItemStacksEqual`: same item and same
@@ -118,5 +155,60 @@ mod tests {
         assert_eq!(pick.count(), 1);
         assert_eq!(pick.damage(), 17);
         assert!(pick.is_damaged());
+    }
+
+    #[test]
+    fn tools_break_only_past_their_max_damage_like_1_8_9() {
+        // 1.8's ItemStack.func_96631_a tests `damage > maxDamage`, so the
+        // point that reaches the maximum is survived and the next one breaks.
+        let mut iron = ItemStack::new(ItemId::IRON_PICKAXE, 1);
+        assert_eq!(iron.max_damage(), 250);
+        assert!(!iron.damage_item(250));
+        assert_eq!(iron.damage(), 250);
+        assert_eq!(iron.count(), 1);
+        assert!(iron.damage_item(1));
+        assert_eq!(iron.count(), 0);
+        assert_eq!(iron.damage(), 0);
+
+        let mut diamond = ItemStack::new(ItemId::DIAMOND_PICKAXE, 1);
+        assert_eq!(diamond.max_damage(), 1561);
+        assert!(!diamond.damage_item(1561));
+        assert!(diamond.damage_item(1));
+        assert!(diamond.is_empty());
+    }
+
+    #[test]
+    fn a_large_damage_step_can_skip_the_maximum() {
+        let mut pick = ItemStack::with_meta(ItemId::IRON_PICKAXE, 1, 249);
+        assert!(pick.damage_item(2));
+        assert!(pick.is_empty());
+    }
+
+    #[test]
+    fn items_without_durability_ignore_damage() {
+        let mut stone = ItemStack::new(ItemId::STONE, 3);
+        assert!(!stone.is_damageable());
+        assert!(!stone.damage_item(1));
+        assert_eq!(stone.damage(), 0);
+        assert_eq!(stone.count(), 3);
+    }
+
+    #[test]
+    fn zero_damage_and_empty_stacks_are_no_ops() {
+        let mut pick = ItemStack::new(ItemId::IRON_PICKAXE, 1);
+        assert!(!pick.damage_item(0));
+        assert_eq!(pick.damage(), 0);
+        let mut empty = ItemStack::new(ItemId::IRON_PICKAXE, 0);
+        assert!(!empty.damage_item(1));
+        assert_eq!(empty.damage(), 0);
+    }
+
+    #[test]
+    fn armour_uses_the_same_durability_field() {
+        let mut helmet = ItemStack::new(ItemId::IRON_HELMET, 1);
+        assert_eq!(helmet.max_damage(), 165);
+        assert!(!helmet.damage_item(165));
+        assert!(helmet.damage_item(1));
+        assert!(helmet.is_empty());
     }
 }

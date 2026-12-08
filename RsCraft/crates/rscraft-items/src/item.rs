@@ -29,12 +29,14 @@ impl ItemId {
     pub const DIRT: Self = Self::new(3);
     pub const COBBLESTONE: Self = Self::new(4);
     pub const PLANKS: Self = Self::new(5);
+    pub const SAPLING: Self = Self::new(6);
     pub const BEDROCK: Self = Self::new(7);
     pub const SAND: Self = Self::new(12);
     pub const GRAVEL: Self = Self::new(13);
     pub const IRON_ORE: Self = Self::new(15);
     pub const COAL_ORE: Self = Self::new(16);
     pub const LOG: Self = Self::new(17);
+    pub const LEAVES: Self = Self::new(18);
     pub const GLASS: Self = Self::new(20);
     pub const IRON_BLOCK: Self = Self::new(42);
     pub const BRICKS: Self = Self::new(45);
@@ -51,6 +53,7 @@ impl ItemId {
     pub const IRON_PICKAXE: Self = Self::new(257);
     pub const IRON_AXE: Self = Self::new(258);
     pub const FLINT_AND_STEEL: Self = Self::new(259);
+    pub const APPLE: Self = Self::new(260);
     pub const COAL: Self = Self::new(263);
     pub const DIAMOND: Self = Self::new(264);
     pub const IRON_INGOT: Self = Self::new(265);
@@ -351,6 +354,7 @@ pub static ITEMS: &[ItemDef] = &[
         ToolKind::Pickaxe,
         ToolTier::Diamond,
     ),
+    plain(ItemId::APPLE, "apple"),
     plain(ItemId::STICK, "stick"),
     plain(ItemId::WHEAT, "wheat"),
     plain(ItemId::BREAD, "bread"),

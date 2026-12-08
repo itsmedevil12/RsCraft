@@ -77,7 +77,7 @@ const fn uncertain(mut facts: BlockFacts, reason: &'static str) -> BlockFacts {
     facts
 }
 
-/// The 21 blocks this first table defines.
+/// The 23 blocks this first table defines.
 ///
 /// Hardness and harvest levels are 1.8.9's `Block` constructor values. Wood
 /// material blocks do not call `setHarvestLevel("axe")`, but an axe is still
@@ -110,6 +110,7 @@ pub static BLOCKS: &[BlockFacts] = &[
         true,
     ),
     facts(ItemId::PLANKS, "planks", 2.0, Some(ToolKind::Axe), 0, false),
+    facts(ItemId::SAPLING, "sapling", 0.0, None, 0, false),
     facts(ItemId::BEDROCK, "bedrock", -1.0, None, 0, false),
     facts(ItemId::SAND, "sand", 0.5, Some(ToolKind::Shovel), 0, false),
     facts(
@@ -137,6 +138,7 @@ pub static BLOCKS: &[BlockFacts] = &[
         true,
     ),
     facts(ItemId::LOG, "log", 2.0, Some(ToolKind::Axe), 0, false),
+    facts(ItemId::LEAVES, "leaves", 0.2, None, 0, false),
     uncertain(
         facts(ItemId::GLASS, "glass", 0.3, None, 0, false),
         "1.8.9 glass drops nothing without Silk Touch; this table records only \

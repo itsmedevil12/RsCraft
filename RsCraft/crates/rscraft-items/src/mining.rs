@@ -23,7 +23,7 @@
 //! `0.8 × 30 / 2 = 12` from rounding up to 13 in floating point.
 
 use crate::block::{BlockFacts, block};
-use crate::item::{ItemId, item, tool};
+use crate::item::{ItemId, ToolKind, item, tool};
 use crate::stack::ItemStack;
 
 /// 1.8 `canHarvestBlock` / `InventoryPlayer.canHeldItemHarvest`.
@@ -87,6 +87,27 @@ pub fn break_seconds(block_id: ItemId, held: Option<&ItemStack>) -> Option<f32> 
 /// want to validate a held stack before mining.
 pub fn is_tool(item_id: ItemId) -> bool {
     item(item_id).is_some_and(|def| def.is_tool())
+}
+
+/// Apply the durability wear 1.8.9 charges for destroying `block`, returning
+/// `true` if the held stack broke.
+///
+/// `ItemTool.func_179218_a` (the shared implementation for pickaxes, axes and
+/// shovels) damages the stack by 1 whenever the block's hardness is not `0.0`,
+/// regardless of whether the tool is the right class for the block. Swords use
+/// `ItemSword.func_179218_a`, which only damages on cobweb (id 30, not in this
+/// table); hoes do not wear from breaking blocks in 1.8.9. Creative mode,
+/// Unbreaking and the tool's own `getIsTool` requirements are not modelled.
+pub fn wear_on_break(held: &mut ItemStack, block: &BlockFacts) -> bool {
+    let Some(held_tool) = tool(held.item()) else {
+        return false;
+    };
+    let wears = match held_tool.kind {
+        ToolKind::Pickaxe | ToolKind::Axe | ToolKind::Shovel => block.hardness != 0.0,
+        ToolKind::Sword => block.id == ItemId::new(30),
+        ToolKind::Hoe => false,
+    };
+    wears && held.damage_item(1)
 }
 
 #[cfg(test)]
@@ -223,5 +244,53 @@ mod tests {
                 tier: ToolTier::Iron
             })
         );
+    }
+
+    #[test]
+    fn tools_wear_one_point_per_destroyed_block() {
+        let stone = block(ItemId::STONE).unwrap();
+        let mut pick = held(ItemId::IRON_PICKAXE);
+        assert!(!wear_on_break(&mut pick, stone));
+        assert_eq!(pick.damage(), 1);
+
+        // ItemTool charges any pickaxe/axe/shovel, even the wrong class.
+        let mut axe = held(ItemId::IRON_AXE);
+        assert!(!wear_on_break(&mut axe, stone));
+        assert_eq!(axe.damage(), 1);
+
+        let dirt = block(ItemId::DIRT).unwrap();
+        let mut shovel = held(ItemId::IRON_SHOVEL);
+        assert!(!wear_on_break(&mut shovel, dirt));
+        assert_eq!(shovel.damage(), 1);
+    }
+
+    #[test]
+    fn zero_hardness_blocks_cost_no_durability() {
+        let mut pick = held(ItemId::IRON_PICKAXE);
+        assert!(!wear_on_break(&mut pick, block(ItemId::TORCH).unwrap()));
+        assert_eq!(pick.damage(), 0);
+        assert!(!wear_on_break(&mut pick, block(ItemId::SAPLING).unwrap()));
+        assert_eq!(pick.damage(), 0);
+    }
+
+    #[test]
+    fn swords_and_hands_do_not_wear_on_ordinary_blocks() {
+        let stone = block(ItemId::STONE).unwrap();
+        let mut sword = held(ItemId::IRON_SWORD);
+        assert!(!wear_on_break(&mut sword, stone));
+        assert_eq!(sword.damage(), 0);
+
+        let mut stick = held(ItemId::STICK);
+        assert!(!wear_on_break(&mut stick, stone));
+        assert_eq!(stick.damage(), 0);
+    }
+
+    #[test]
+    fn the_wear_that_passes_max_damage_breaks_the_tool() {
+        let stone = block(ItemId::STONE).unwrap();
+        let mut pick = ItemStack::with_meta(ItemId::IRON_PICKAXE, 1, 250);
+        assert!(wear_on_break(&mut pick, stone));
+        assert!(pick.is_empty());
+        assert_eq!(pick.damage(), 0);
     }
 }
