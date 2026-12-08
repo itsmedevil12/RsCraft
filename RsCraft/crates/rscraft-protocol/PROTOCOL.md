@@ -223,15 +223,25 @@ Tested byte-for-byte / round-trip in `cargo test`:
   Data packet, Block Change, Multi Block Change, chat, keep alive and
   disconnect. The `status` and `join` CLI commands were both exercised against
   it, and the keep-alive and position/look replies arrived compressed.
+- **Live test against the official Mojang 1.8.9 server** (protocol 47, Java 8,
+  `online-mode=false`, superflat, view-distance 4) on 2026-12-08. `status`
+  returned the server's JSON, and `join` stayed connected for the full
+  3-minute run: 81 chunk columns decoded from Map Chunk Bulk, 87 keep-alives
+  answered, the initial position/look teleport accepted, and no decode errors
+  or disconnects. No decode or keep-alive fixes were needed.
 
-**Not tested against a real Minecraft 1.8.9 server.** No 1.8.9 server or jar was
-available in this environment. The scripted server above is a test harness, not
-Minecraft, so server-specific behaviour is unverified. In particular:
+Still not covered by the live run:
 
-- Whether a particular server sends chunk data with sky light in the End or
-  Nether (the caller passes the dimension-derived flag; a mismatch is reported
-  as a chunk-size error rather than guessed).
-- Server-specific bulk batching and packet sizes above the vanilla 2 MiB limit.
-- Keep-alive timing/id echo beyond the synthetic round-trip test.
-- Real-world chat JSON contents (the crate treats chat as an opaque JSON
-  string; it does not parse it).
+- Online mode. Encryption Request is detected and refused, but no
+  authentication is attempted.
+- Dimensions other than the Overworld (dimension 0). In particular, whether a
+  particular server sends chunk data with sky light in the End or Nether is
+  still unverified; the caller passes the dimension-derived flag and a mismatch
+  is reported as a chunk-size error rather than guessed.
+- Chat from a real server: no chat was sent or received during the run, so
+  real-world chat JSON contents remain unverified (the crate treats chat as an
+  opaque JSON string).
+- Server-specific bulk batching beyond the tested superflat view-distance 4,
+  and packets above the vanilla 2 MiB limit (which are rejected).
+- Real 1.8.9 keep-alive timing over longer than three minutes; the tested run
+  answered every keep-alive with the echoed id.
