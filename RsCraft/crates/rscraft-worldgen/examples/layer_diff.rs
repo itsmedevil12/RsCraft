@@ -169,6 +169,13 @@ fn main() {
             run(stage, 0, 0),
         ));
     }
+    for stage in 2u8..=32 {
+        cases.push((
+            format!("R{stage}"),
+            expected(&text, &format!("R{stage}")),
+            run(stage, -430, -60),
+        ));
+    }
     cases.push((
         "S31_P".to_string(),
         expected(&text, "S31_P"),

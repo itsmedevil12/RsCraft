@@ -1698,6 +1698,92 @@ impl LayerSource for VoronoiZoom {
     }
 }
 
+/// Builds the complete 1.8.9 overworld biome chain, `Island` through
+/// `VoronoiZoom`, seeded and ready to sample.
+///
+/// The output of `get_ints(x, z, 16, 16)` is the per-block biome array of the
+/// chunk at `(x >> 4, z >> 4)`, which is exactly what `LevelChunk.getBiomes`
+/// holds.
+pub fn overworld(seed: i64) -> Box<dyn LayerSource> {
+    let mut land: Box<dyn LayerSource> = Box::new(Island::new(1));
+    land = Box::new(Zoom::fuzzy(2000, land));
+    land = Box::new(AddIsland::new(1, land));
+    land = Box::new(Zoom::new(2001, land));
+    land = Box::new(AddIsland::new(2, land));
+    land = Box::new(AddIsland::new(50, land));
+    land = Box::new(AddIsland::new(70, land));
+    land = Box::new(RemoveTooMuchOcean::new(2, land));
+    land = Box::new(AddSnow::new(2, land));
+    land = Box::new(AddIsland::new(3, land));
+    land = Box::new(Edge::new(2, land, EdgeMode::CoolWarm));
+    land = Box::new(Edge::new(2, land, EdgeMode::HeatIce));
+    land = Box::new(Edge::new(3, land, EdgeMode::Special));
+    land = Box::new(Zoom::new(2002, land));
+    land = Box::new(Zoom::new(2003, land));
+    land = Box::new(AddIsland::new(4, land));
+    land = Box::new(AddMushroomIsland::new(5, land));
+    land = Box::new(DeepOcean::new(4, land));
+
+    // The river branch starts from the land chain, not from the biome branch.
+    let river_parent = |parent: Box<dyn LayerSource>| {
+        let mut river: Box<dyn LayerSource> = Box::new(RiverInit::new(100, parent));
+        river = Box::new(Zoom::new(1000, river));
+        river = Box::new(Zoom::new(1001, river));
+        river
+    };
+    let river_zoomed = river_parent(layer_land_copy());
+
+    let mut biome = land;
+    // func_75915_a(1000, parent, 0) is the identity, so RiverInit feeds Biome.
+    biome = Box::new(RiverInit::new(100, biome));
+    biome = Box::new(BiomeLayer::new(200, biome));
+    biome = Box::new(Zoom::new(1000, biome));
+    biome = Box::new(Zoom::new(1001, biome));
+    biome = Box::new(BiomeEdge::new(1000, biome));
+    let hills_river = river_zoomed;
+    biome = Box::new(Hills::new(1000, biome, hills_river));
+    biome = Box::new(RareBiome::new(1001, biome));
+    biome = Box::new(Zoom::new(1000, biome));
+    biome = Box::new(AddIsland::new(3, biome));
+    biome = Box::new(Zoom::new(1001, biome));
+    biome = Box::new(Shore::new(1000, biome));
+    biome = Box::new(Zoom::new(1002, biome));
+    biome = Box::new(Zoom::new(1003, biome));
+    biome = Box::new(Smooth::new(1000, biome));
+
+    let mut mask = river_parent(layer_land_copy());
+    mask = Box::new(River::new(1, mask));
+    mask = Box::new(Smooth::new(1000, mask));
+
+    let mut all: Box<dyn LayerSource> = Box::new(RiverMix::new(100, biome, mask));
+    all = Box::new(VoronoiZoom::new(10, all));
+    all.init_world_seed(seed);
+    all
+}
+
+/// Rebuilds the land chain for a branch that needs its own copy.
+fn layer_land_copy() -> Box<dyn LayerSource> {
+    let mut land: Box<dyn LayerSource> = Box::new(Island::new(1));
+    land = Box::new(Zoom::fuzzy(2000, land));
+    land = Box::new(AddIsland::new(1, land));
+    land = Box::new(Zoom::new(2001, land));
+    land = Box::new(AddIsland::new(2, land));
+    land = Box::new(AddIsland::new(50, land));
+    land = Box::new(AddIsland::new(70, land));
+    land = Box::new(RemoveTooMuchOcean::new(2, land));
+    land = Box::new(AddSnow::new(2, land));
+    land = Box::new(AddIsland::new(3, land));
+    land = Box::new(Edge::new(2, land, EdgeMode::CoolWarm));
+    land = Box::new(Edge::new(2, land, EdgeMode::HeatIce));
+    land = Box::new(Edge::new(3, land, EdgeMode::Special));
+    land = Box::new(Zoom::new(2002, land));
+    land = Box::new(Zoom::new(2003, land));
+    land = Box::new(AddIsland::new(4, land));
+    land = Box::new(AddMushroomIsland::new(5, land));
+    land = Box::new(DeepOcean::new(4, land));
+    land
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
