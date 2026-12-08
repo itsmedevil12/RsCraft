@@ -8,6 +8,13 @@
 //! Block editing lives here because it is the join point of everything: it takes
 //! the camera's targeting ray, edits the world, and asks [`ChunkMeshes`] to
 //! re-mesh only the chunks the edit touched.
+//!
+//! Breaking is hold-to-break with the 1.8 time from `rscraft_items::break_ticks`;
+//! the progress bar is drawn under the crosshair. Drops go straight into the
+//! inventory and tools lose one durability point. `E`, or the touch grid button,
+//! opens the inventory: 2×2 crafting by default and 3×3 when a crafting table is
+//! targeted or nearby. Touch uses tap-to-pick-up and tap-to-place; the desktop
+//! uses the same hotbar and screen but keeps its mouse look.
 
 use crate::backend::{FrameView, RenderBackend};
 use crate::break_progress::{BreakKey, BreakProgress};

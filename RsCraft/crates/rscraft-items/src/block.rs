@@ -283,6 +283,10 @@ const fn max_meta(id: ItemId) -> u8 {
 
 /// Map an item id and metadata value to a placeable [`BlockState`].
 ///
+/// This is the bridge the game uses for both placement and drops: a granite
+/// stack carries damage/metadata 1, places stone meta 1, and the drop comes back
+/// as the same stack.
+///
 /// A block item reuses its block id, so `block_state(ItemId::STONE, 1)` is
 /// granite and keeps that metadata through placement and drops. Items that have
 /// no block form (tools, coal, apples, …) return `None`, as does metadata
