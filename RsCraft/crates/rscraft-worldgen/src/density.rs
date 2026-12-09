@@ -112,8 +112,10 @@ fn biome_weights() -> [f32; 25] {
     let mut weights = [0.0f32; 25];
     for dx in -2i32..=2 {
         for dz in -2i32..=2 {
-            let distance = f32::from(dx as i16 * dx as i16 + dz as i16 * dz as i16) + 0.2;
-            weights[(dx + 2 + (dz + 2) * 5) as usize] = 10.0 / distance.sqrt();
+            // Java computes this as (float) Math.sqrt(double), so the square root is
+            // taken in double precision and then rounded once.
+            let distance = f64::from(dx * dx + dz * dz) + 0.2;
+            weights[(dx + 2 + (dz + 2) * 5) as usize] = (10.0 / distance.sqrt()) as f32;
         }
     }
     weights
