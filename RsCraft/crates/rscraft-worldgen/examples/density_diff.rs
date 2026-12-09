@@ -58,6 +58,7 @@ fn main() {
     let mut water_shared = 0u64;
 
     let mut by_biome: std::collections::HashMap<i32, (u64, u64)> = std::collections::HashMap::new();
+    let mut big_chunks: std::collections::HashMap<(i32, i32), u64> = std::collections::HashMap::new();
     let mut big_by_biome: std::collections::HashMap<i32, u64> = std::collections::HashMap::new();
     let mut big_water = 0u64;
     let mut big_total = 0u64;
@@ -132,6 +133,7 @@ fn main() {
                 height_histogram[(error.min(8) as usize).min(8)] += 1;
                 let biome_here = biome_grid[(local_x / 4 + 2) + (local_z / 4 + 2) * 10];
                 if error >= 8 {
+                    *big_chunks.entry((chunk_x, chunk_z)).or_default() += 1;
                     *big_by_biome.entry(biome_here).or_default() += 1;
                     big_total += 1;
                     if ref_water > 0 {
@@ -175,6 +177,9 @@ fn main() {
     }
     println!();
     println!();
+    let mut worst_chunks: Vec<((i32, i32), u64)> = big_chunks.into_iter().collect();
+    worst_chunks.sort_by(|a, b| b.1.cmp(&a.1));
+    println!("chunks carrying the 8+ columns: {:?}", &worst_chunks[..worst_chunks.len().min(6)]);
     let mut bigs: Vec<(i32, u64)> = big_by_biome.into_iter().collect();
     bigs.sort_by(|a, b| b.1.cmp(&a.1));
     println!(
