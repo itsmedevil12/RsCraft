@@ -37,9 +37,19 @@ const GRAD_Y: [f64; 16] = [
 const GRAD_Z: [f64; 16] = [
     0.0, 0.0, 0.0, 0.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 0.0, 1.0, 0.0, -1.0,
 ];
-/// The 2D tables are the x and z columns of the 3D ones.
-const GRAD2_X: [f64; 16] = GRAD_X;
-const GRAD2_Y: [f64; 16] = GRAD_Z;
+/// The 2D gradient table, `field_152384_h` and `field_152385_i`.
+///
+/// These are NOT the x and z columns of the 3D table above, which is what an earlier
+/// version assumed and why the `sy == 1` path was wrong. Recovered by sampling
+/// `func_76309_a(hash, 1, 0)` and `func_76309_a(hash, 0, 1)` for every slot, since
+/// both decompilers print ten entries and mangle the rest.
+const GRAD2_X: [f64; 16] = [
+    1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0,
+];
+/// The z components.
+const GRAD2_Z: [f64; 16] = [
+    0.0, 0.0, 0.0, 0.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 0.0, 1.0, 0.0, -1.0,
+];
 
 /// The per-octave generator.
 #[derive(Clone)]
@@ -93,7 +103,7 @@ impl Improved {
     #[inline]
     fn grad2(hash: usize, x: f64, y: f64) -> f64 {
         let h = hash & 15;
-        GRAD2_X[h] * x + GRAD2_Y[h] * y
+        GRAD2_X[h] * x + GRAD2_Z[h] * y
     }
 
     #[inline]
@@ -382,8 +392,12 @@ mod tests {
         }
         assert_eq!((GRAD_X[0], GRAD_Y[0], GRAD_Z[0]), (1.0, 1.0, 0.0));
         assert_eq!((GRAD_X[6], GRAD_Y[6], GRAD_Z[6]), (1.0, 0.0, -1.0));
-        assert_eq!(GRAD2_X, GRAD_X);
-        assert_eq!(GRAD2_Y, GRAD_Z);
+        // The 2D table is its own array, not a slice of the 3D one: slot 2 is
+        // (1, 0) in 2D but (0, 0, 0) in 3D. Pinned because assuming otherwise is
+        // exactly the bug this test was added for.
+        assert_ne!(GRAD2_X, GRAD_X);
+        assert_eq!(GRAD2_X[2], 1.0);
+        assert_eq!(GRAD_Z[2], 0.0);
         for h in 0..16 {
             // Each entry is a sum of a signed pair of axes, so the squared
             // length is 0 or 2, never 1: these are cube edges, not unit
