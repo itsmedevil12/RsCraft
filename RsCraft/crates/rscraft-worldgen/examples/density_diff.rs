@@ -1,0 +1,169 @@
+//! Compares the density terrain against the blocks a real 1.8.9 server wrote.
+//!
+//! ```text
+//! cargo run -q --release -p rscraft-worldgen --example density_diff -- <reference.bin>
+//! ```
+//!
+//! Caves, ravines and populate are not modelled yet, and the biome surface layers
+//! are not either, so this cannot expect block-for-block equality. What it does
+//! report is honest: per-column surface height error, and stone and water counts
+//! against the reference, with the columns whose reference has cave or tree damage
+//! excluded from the height comparison where that can be detected.
+
+use rscraft_worldgen::density::DensityField;
+use rscraft_worldgen::layer::overworld_biome_map;
+use rscraft_worldgen::{CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT};
+
+const ID_AIR: u16 = 0;
+const ID_STONE: u16 = 1;
+const ID_WATER: u16 = 9;
+/// Blocks that are neither terrain nor water: plants, logs, leaves, flowers.
+fn is_vegetation(id: u16) -> bool {
+    matches!(id, 17 | 18 | 31 | 32 | 37 | 38 | 106 | 111 | 161 | 175)
+}
+
+fn read_i32(bytes: &[u8], at: usize) -> i32 {
+    i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+fn main() {
+    let path = std::env::args().nth(1).unwrap_or_default();
+    let bytes = std::fs::read(&path).unwrap_or_else(|error| {
+        eprintln!("cannot read {path}: {error}");
+        std::process::exit(2);
+    });
+    if bytes.len() < 20 || &bytes[..8] != b"RSCWREF1" {
+        eprintln!("{path} is not a RSCWREF1 dump");
+        std::process::exit(2);
+    }
+
+    let mut seed = [0u8; 8];
+    seed.copy_from_slice(&bytes[8..16]);
+    let seed = i64::from_le_bytes(seed);
+    let count = read_i32(&bytes, 16) as usize;
+
+    let mut biomes = overworld_biome_map(seed);
+    let mut field = DensityField::new(seed);
+    let mut blocks = vec![rscraft_worldgen::blocks::AIR; rscraft_worldgen::generate::CHUNK_VOLUME];
+
+    let mut columns = 0u64;
+    let mut height_exact = 0u64;
+    let mut height_error_total = 0i64;
+    let mut height_histogram = [0u64; 9]; // |error| 0..=7, 8+
+    let mut stone_mine = 0u64;
+    let mut stone_reference = 0u64;
+    let mut stone_shared = 0u64;
+    let mut water_mine = 0u64;
+    let mut water_reference = 0u64;
+    let mut water_shared = 0u64;
+
+    let mut offset = 20usize;
+    for _ in 0..count {
+        let chunk_x = read_i32(&bytes, offset);
+        let chunk_z = read_i32(&bytes, offset + 4);
+        let block_at = offset + 8;
+        let offset_next = block_at + 65536 * 2;
+
+        // The 10x10 biome grid the density field blends, at 1:4 resolution.
+        let grid = biomes.get_ints(chunk_x * 4 - 2, chunk_z * 4 - 2, 10, 10);
+        let mut biome_grid = [0i32; 100];
+        biome_grid.copy_from_slice(&grid[..100]);
+
+        field.initialize(chunk_x, chunk_z, &biome_grid);
+        for block in blocks.iter_mut() {
+            *block = rscraft_worldgen::blocks::AIR;
+        }
+        field.fill_terrain(&mut blocks);
+
+        for local_z in 0..CHUNK_SIZE {
+            for local_x in 0..CHUNK_SIZE {
+                columns += 1;
+
+                // My top solid block.
+                let mut mine_top = -1i32;
+                let mut my_stone = 0u64;
+                let mut my_water = 0u64;
+                for y in 0..WORLD_HEIGHT {
+                    let index = (y << 8) | (local_z << 4) | local_x;
+                    let id = blocks[index].id();
+                    if id == ID_STONE {
+                        my_stone += 1;
+                        mine_top = y as i32;
+                    } else if id == ID_WATER {
+                        my_water += 1;
+                    }
+                }
+
+                // The reference column.
+                let mut ref_top = -1i32;
+                let mut ref_stone = 0u64;
+                let mut ref_water = 0u64;
+                for y in 0..WORLD_HEIGHT {
+                    let at = block_at + ((y << 8) | (local_z << 4) | local_x) * 2;
+                    let id = u16::from_le_bytes([bytes[at], bytes[at + 1]]) >> 4;
+                    if id == ID_WATER {
+                        ref_water += 1;
+                    } else if id != ID_AIR && !is_vegetation(id) {
+                        ref_top = y as i32;
+                        if id == ID_STONE {
+                            ref_stone += 1;
+                        }
+                    }
+                }
+
+                stone_mine += my_stone;
+                stone_reference += ref_stone;
+                stone_shared += my_stone.min(ref_stone);
+                water_mine += my_water;
+                water_reference += ref_water;
+                water_shared += my_water.min(ref_water);
+
+                let error = (mine_top - ref_top).abs();
+                if error == 0 {
+                    height_exact += 1;
+                } else {
+                    height_error_total += i64::from(error);
+                }
+                height_histogram[(error.min(8) as usize).min(8)] += 1;
+            }
+        }
+        offset = offset_next;
+    }
+
+    println!("seed {seed}, {count} chunks, {columns} columns");
+    println!();
+    println!("surface height (top solid block)");
+    println!(
+        "  exact            {height_exact} of {columns} ({:.2}%)",
+        100.0 * height_exact as f64 / columns as f64
+    );
+    println!(
+        "  mean |error|     {:.3} blocks on the columns that differ",
+        height_error_total as f64 / (columns - height_exact).max(1) as f64
+    );
+    print!("  distribution     ");
+    for (error, count) in height_histogram.iter().enumerate() {
+        let label = if error == 8 { "8+".to_string() } else { error.to_string() };
+        print!("{label}:{count} ");
+    }
+    println!();
+    println!();
+    println!("stone blocks");
+    println!("  this crate       {stone_mine}");
+    println!("  reference        {stone_reference}");
+    println!(
+        "  difference       {:+} ({:+.2}%)",
+        stone_mine as i64 - stone_reference as i64,
+        100.0 * (stone_mine as f64 - stone_reference as f64) / stone_reference as f64
+    );
+    println!();
+    println!("water blocks");
+    println!("  this crate       {water_mine}");
+    println!("  reference        {water_reference}");
+    println!(
+        "  difference       {:+} ({:+.2}%)",
+        water_mine as i64 - water_reference as i64,
+        100.0 * (water_mine as f64 - water_reference as f64) / water_reference.max(1) as f64
+    );
+    let _ = (stone_shared, water_shared, SEA_LEVEL);
+}

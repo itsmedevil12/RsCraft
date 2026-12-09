@@ -1764,6 +1764,73 @@ pub fn overworld(seed: i64) -> Box<dyn LayerSource> {
     all
 }
 
+/// The 1:4 biome map, i.e. `GenLayerRiverMix`, which is `func_180781_a`'s first
+/// returned layer.
+///
+/// This is what `WorldChunkManager` samples for every 4x4 block region, so it is the
+/// grid the terrain density field weights its biome blend by. The final per-block
+/// ids come from [`overworld`] instead.
+pub fn overworld_biome_map(seed: i64) -> Box<dyn LayerSource> {
+    let mut all = overworld_terrain(seed);
+    all.init_world_seed(seed);
+    all
+}
+
+/// Builds the same chain as [`overworld`] but stops at `RiverMix`, before the
+/// `VoronoiZoom` that turns it into per-block ids.
+fn overworld_terrain(seed: i64) -> Box<dyn LayerSource> {
+    let mut land: Box<dyn LayerSource> = Box::new(Island::new(1));
+    land = Box::new(Zoom::fuzzy(2000, land));
+    land = Box::new(AddIsland::new(1, land));
+    land = Box::new(Zoom::new(2001, land));
+    land = Box::new(AddIsland::new(2, land));
+    land = Box::new(AddIsland::new(50, land));
+    land = Box::new(AddIsland::new(70, land));
+    land = Box::new(RemoveTooMuchOcean::new(2, land));
+    land = Box::new(AddSnow::new(2, land));
+    land = Box::new(AddIsland::new(3, land));
+    land = Box::new(Edge::new(2, land, EdgeMode::CoolWarm));
+    land = Box::new(Edge::new(2, land, EdgeMode::HeatIce));
+    land = Box::new(Edge::new(3, land, EdgeMode::Special));
+    land = Box::new(Zoom::new(2002, land));
+    land = Box::new(Zoom::new(2003, land));
+    land = Box::new(AddIsland::new(4, land));
+    land = Box::new(AddMushroomIsland::new(5, land));
+    land = Box::new(DeepOcean::new(4, land));
+
+    let mut hills_river: Box<dyn LayerSource> = Box::new(RiverInit::new(100, layer_land_copy()));
+    hills_river.init_world_seed(seed);
+    hills_river = Box::new(Zoom::new(1000, hills_river));
+    let hills_river: Box<dyn LayerSource> = Box::new(Zoom::new(1001, hills_river));
+
+    let mut mask: Box<dyn LayerSource> = Box::new(RiverInit::new(100, layer_land_copy()));
+    mask = Box::new(Zoom::new(1000, mask));
+    mask = Box::new(Zoom::new(1001, mask));
+
+    let mut biome: Box<dyn LayerSource> = Box::new(BiomeLayer::new(200, land));
+    biome = Box::new(Zoom::new(1000, biome));
+    biome = Box::new(Zoom::new(1001, biome));
+    biome = Box::new(BiomeEdge::new(1000, biome));
+    biome = Box::new(Hills::new(1000, biome, hills_river));
+    biome = Box::new(RareBiome::new(1001, biome));
+    biome = Box::new(Zoom::new(1000, biome));
+    biome = Box::new(AddIsland::new(3, biome));
+    biome = Box::new(Zoom::new(1001, biome));
+    biome = Box::new(Shore::new(1000, biome));
+    biome = Box::new(Zoom::new(1002, biome));
+    biome = Box::new(Zoom::new(1003, biome));
+    let biome: Box<dyn LayerSource> = Box::new(Smooth::new(1000, biome));
+
+    mask = Box::new(Zoom::new(1000, mask));
+    mask = Box::new(Zoom::new(1001, mask));
+    mask = Box::new(Zoom::new(1002, mask));
+    mask = Box::new(Zoom::new(1003, mask));
+    mask = Box::new(River::new(1, mask));
+    let mask: Box<dyn LayerSource> = Box::new(Smooth::new(1000, mask));
+
+    Box::new(RiverMix::new(100, biome, mask))
+}
+
 /// Rebuilds the land chain for a branch that needs its own copy.
 fn layer_land_copy() -> Box<dyn LayerSource> {
     let mut land: Box<dyn LayerSource> = Box::new(Island::new(1));
