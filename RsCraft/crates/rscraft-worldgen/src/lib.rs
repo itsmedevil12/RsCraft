@@ -54,6 +54,8 @@ pub mod density;
 pub mod generate;
 pub mod layer;
 pub mod noise;
+pub mod simplex;
+pub mod surface_layers;
 pub mod png;
 pub mod random;
 pub mod surface;

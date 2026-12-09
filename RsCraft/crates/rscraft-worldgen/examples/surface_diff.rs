@@ -1,0 +1,121 @@
+//! Compares the surface pass against a real server, mismatch by block type.
+//!
+//! Density first, then bedrock and the surface layers, then a per-block comparison
+//! against the 625 chunks in the reference dump. Mismatches are counted by the pair
+//! of ids, which is what shows whether a biome is placing the wrong top or filler,
+//! whether the depth is off, or whether the only remaining difference is the caves.
+
+use rscraft_worldgen::density::DensityField;
+use rscraft_worldgen::layer::overworld;
+use rscraft_worldgen::surface_layers::replace_blocks_for_biome;
+use rscraft_worldgen::{CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT};
+
+use std::collections::HashMap;
+
+fn read_i32(bytes: &[u8], at: usize) -> i32 {
+    i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+const NAMES: &[(u16, &str)] = &[
+    (0, "air"),
+    (1, "stone"),
+    (2, "grass"),
+    (3, "dirt"),
+    (7, "bedrock"),
+    (9, "water"),
+    (12, "sand"),
+    (13, "gravel"),
+    (24, "sandstone"),
+    (79, "ice"),
+    (110, "mycelium"),
+    (159, "hardened_clay"),
+];
+
+fn name(id: u16) -> String {
+    NAMES
+        .iter()
+        .find(|(value, _)| *value == id)
+        .map(|(_, n)| (*n).to_string())
+        .unwrap_or_else(|| format!("id{id}"))
+}
+
+fn main() {
+    let path = std::env::args().nth(1).unwrap_or_default();
+    let bytes = std::fs::read(&path).unwrap_or_else(|error| {
+        eprintln!("cannot read {path}: {error}");
+        std::process::exit(2);
+    });
+    let mut seed = [0u8; 8];
+    seed.copy_from_slice(&bytes[8..16]);
+    let seed = i64::from_le_bytes(seed);
+    let count = read_i32(&bytes, 16) as usize;
+
+    let mut biomes = overworld(seed);
+    biomes.init_world_seed(seed);
+    let mut field = DensityField::new(seed);
+    let mut blocks = vec![rscraft_worldgen::blocks::AIR; rscraft_worldgen::generate::CHUNK_VOLUME];
+
+    let mut matching = 0u64;
+    let mut total = 0u64;
+    let mut pairs: HashMap<(u16, u16), u64> = HashMap::new();
+
+    let mut offset = 20usize;
+    for _ in 0..count {
+        let chunk_x = read_i32(&bytes, offset);
+        let chunk_z = read_i32(&bytes, offset + 4);
+        let block_at = offset + 8;
+        offset = block_at + 65536 * 2 + 256;
+
+        let grid = biomes.get_ints(chunk_x * 4 - 2, chunk_z * 4 - 2, 10, 10);
+        let mut biome_grid = [0i32; 100];
+        biome_grid.copy_from_slice(&grid[..100]);
+        field.initialize(chunk_x, chunk_z, &biome_grid);
+
+        for block in blocks.iter_mut() {
+            *block = rscraft_worldgen::blocks::AIR;
+        }
+        field.fill_terrain(&mut blocks);
+
+        // The surface stage wants the 1:1 biome map for this chunk, laid out [z][x],
+        // which is what a layer source already returns.
+        let surface_biomes = biomes.get_ints(chunk_x * 16, chunk_z * 16, 16, 16);
+        let mut biome_map = [0i32; 256];
+        biome_map.copy_from_slice(&surface_biomes[..256]);
+        replace_blocks_for_biome(
+            seed,
+            chunk_x,
+            chunk_z,
+            &mut blocks,
+            &biome_map,
+            i32::from(SEA_LEVEL),
+        );
+
+        for y in 0..WORLD_HEIGHT {
+            for z in 0..CHUNK_SIZE {
+                for x in 0..CHUNK_SIZE {
+                    let index = (y << 8) | (z << 4) | x;
+                    let mine = blocks[index].id();
+                    let at = block_at + index * 2;
+                    let reference = u16::from_le_bytes([bytes[at], bytes[at + 1]]) >> 4;
+                    total += 1;
+                    if mine == reference {
+                        matching += 1;
+                    } else {
+                        *pairs.entry((reference, mine)).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    println!(
+        "blocks matching {matching} of {total} ({:.2}%)",
+        100.0 * matching as f64 / total as f64
+    );
+    let mut worst: Vec<((u16, u16), u64)> = pairs.into_iter().collect();
+    worst.sort_by(|a, b| b.1.cmp(&a.1));
+    println!("reference -> mine, worst ten");
+    for ((reference, mine), count) in worst.into_iter().take(10) {
+        println!("  {:>18} -> {:<18} {count}", name(reference), name(mine));
+    }
+}
