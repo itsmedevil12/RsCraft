@@ -77,6 +77,11 @@ pub mod log {
     }
 }
 
+/// The top block of a biome, which the carver puts back when it opens a cave mouth.
+pub fn top_block(biome: i32) -> u16 {
+    lookup(TOP, biome.clamp(0, 255) as u16, crate::blocks::ID_GRASS)
+}
+
 /// The chunk random, seeded exactly as `func_73154_d` does.
 pub fn chunk_random(chunk_x: i32, chunk_z: i32) -> JavaRandom {
     JavaRandom::new(i64::from(chunk_x) * 341_873_128_712 + i64::from(chunk_z) * 132_897_987_541)

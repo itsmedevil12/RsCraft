@@ -60,6 +60,7 @@ fn main() {
     let mut pairs: HashMap<(u16, u16), u64> = HashMap::new();
     let mut seen: HashMap<i32, u64> = HashMap::new();
     let mut biome_total = 0u64;
+    let _ = 0;
     let mut biome_matching = 0u64;
     let mut biome_examples: Vec<(i32, i32, usize, usize, i32, i32)> = Vec::new();
     let mut per_chunk: Vec<(i32, i32, u64, HashMap<(u16, u16), u64>)> = Vec::new();
@@ -113,6 +114,11 @@ fn main() {
 
         let mut chunk_pairs: HashMap<(u16, u16), u64> = HashMap::new();
         let mut chunk_mismatch = 0u64;
+        // Caves are opt-in while unverified: WITH_CAVES=1 runs the carver.
+        if std::env::var_os("WITH_CAVES").is_some() {
+            rscraft_worldgen::caves_gen::carve(seed, chunk_x, chunk_z, &mut blocks, &biome_map);
+        }
+
         for y in 0..WORLD_HEIGHT {
             for z in 0..CHUNK_SIZE {
                 for x in 0..CHUNK_SIZE {
@@ -157,6 +163,10 @@ fn main() {
         "blocks matching {matching} of {total} ({:.2}%)",
         100.0 * matching as f64 / total as f64
     );
+    {
+        let (rooms, carved, wet) = rscraft_worldgen::caves_gen::log::snapshot();
+        println!("cave rooms stepped {rooms}, blocks carved {carved}, wet aborts {wet}");
+    }
     println!("bedrock mismatches by y (0..7): {bedrock_by_y:?}");
     per_chunk.sort_by(|a, b| b.2.cmp(&a.2));
     println!("worst ten chunks by mismatching blocks");

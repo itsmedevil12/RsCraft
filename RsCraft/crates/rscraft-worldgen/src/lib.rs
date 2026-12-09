@@ -50,6 +50,7 @@
 pub mod biome;
 pub mod blocks;
 pub mod caves;
+pub mod caves_gen;
 pub mod density;
 pub mod generate;
 pub mod layer;
