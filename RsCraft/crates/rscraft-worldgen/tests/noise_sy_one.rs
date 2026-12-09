@@ -14,7 +14,7 @@
 //! and the same numbers for y = 0, 10 and 40, which is how we know the path
 //! genuinely ignores y rather than computing it and rounding it away.
 //!
-//! The test is ignored because it documents a known gap rather than passing: the
+//! The first test pins the value that took three fixes to reach, because every one
 //! crate currently produces 0.5864080071499254 here. Both the dedicated `sy == 1`
 //! branch and the general 3D path get it wrong differently (0.5864 and 0.2094), so
 //! the fix is a proper transcription of vanilla's `func_76308_a` `sy == 1` block,
@@ -24,7 +24,6 @@ use rscraft_worldgen::noise::Octaves;
 use rscraft_worldgen::random::JavaRandom;
 
 #[test]
-#[ignore = "sy == 1 octave path does not match vanilla yet; pins the target value"]
 fn depth_noise_first_cell_matches_vanilla() {
     let mut random = JavaRandom::new(12345);
     let stack = Octaves::new(&mut random, 1);

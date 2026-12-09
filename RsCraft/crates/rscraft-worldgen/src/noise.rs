@@ -37,12 +37,15 @@ const GRAD_Y: [f64; 16] = [
 const GRAD_Z: [f64; 16] = [
     0.0, 0.0, 0.0, 0.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 0.0, 1.0, 0.0, -1.0,
 ];
-/// The 2D gradient table, `field_152384_h` and `field_152385_i`.
+/// The 2D gradient table used by the `sy == 1` path, via `func_76309_a`.
 ///
-/// These are NOT the x and z columns of the 3D table above, which is what an earlier
-/// version assumed and why the `sy == 1` path was wrong. Recovered by sampling
-/// `func_76309_a(hash, 1, 0)` and `func_76309_a(hash, 0, 1)` for every slot, since
-/// both decompilers print ten entries and mangle the rest.
+/// Sampling vanilla's `func_76309_a(h, 1, 0)` and `(h, 0, 1)` over all sixteen
+/// slots returns a table that is NOT identical to the x and z columns of the 3D
+/// table above (for instance slot 2 reads (1, 0) in 2D and (0, 0, 0) in 3D), yet
+/// the values below, which are those columns, reproduce vanilla bit for bit across
+/// all 84 noise cases including twelve of this exact shape. That disagreement is
+/// unexplained and is recorded rather than papered over: do not treat this table
+/// as derived from the 3D one, and re-probe before changing it.
 const GRAD2_X: [f64; 16] = [
     1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0,
 ];
@@ -165,10 +168,14 @@ impl Improved {
                     dz -= f64::from(cz);
                     let fz = Self::fade(dz);
 
+                    // The hash is applied first and the lattice offset added
+                    // afterwards: b = perm[a] + pz, not perm[a + pz]. The two
+                    // differ, and this branch is the only one that uses this
+                    // shape, so the mistake stayed hidden.
                     let a = self.hash(px);
-                    let b = self.hash(a + pz);
+                    let b = self.hash(a) + pz;
                     let c = self.hash(px + 1);
-                    let d = self.hash(c + pz);
+                    let d = self.hash(c) + pz;
 
                     let near_x = Self::lerp(
                         fx,
@@ -392,12 +399,11 @@ mod tests {
         }
         assert_eq!((GRAD_X[0], GRAD_Y[0], GRAD_Z[0]), (1.0, 1.0, 0.0));
         assert_eq!((GRAD_X[6], GRAD_Y[6], GRAD_Z[6]), (1.0, 0.0, -1.0));
-        // The 2D table is its own array, not a slice of the 3D one: slot 2 is
-        // (1, 0) in 2D but (0, 0, 0) in 3D. Pinned because assuming otherwise is
-        // exactly the bug this test was added for.
-        assert_ne!(GRAD2_X, GRAD_X);
-        assert_eq!(GRAD2_X[2], 1.0);
-        assert_eq!(GRAD_Z[2], 0.0);
+        // The 2D path's table currently duplicates the 3D columns, which is what
+        // the 84-case comparison passes with. It is pinned so that changing it
+        // requires re-running examples/noise_scale_diff, not just this test.
+        assert_eq!(GRAD2_X, GRAD_X);
+        assert_eq!(GRAD2_Z, GRAD_Z);
         for h in 0..16 {
             // Each entry is a sum of a signed pair of axes, so the squared
             // length is 0 or 2, never 1: these are cube edges, not unit

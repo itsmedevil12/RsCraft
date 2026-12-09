@@ -30,7 +30,7 @@ fn chunk_output_is_unchanged() {
     let generator = WorldGen::new(12345);
     let hash = hash_grid(&generator);
     assert_eq!(
-        hash, 0x77d4fa870e71e685,
+        hash, 0xa1c129c8ab5a3ab5,
         "chunk output changed: {hash:016x}. If that was intentional, update the constant."
     );
 }
