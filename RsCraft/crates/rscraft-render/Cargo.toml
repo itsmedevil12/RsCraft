@@ -23,6 +23,7 @@ rscraft-items = { path = "../rscraft-items" }
 rscraft-physics = { path = "../rscraft-physics" }
 rscraft-assets = { path = "../rscraft-assets" }
 rscraft-light = { path = "../rscraft-light" }
+rscraft-save = { path = "../rscraft-save" }
 glam = "0.30"
 log = "0.4"
 bytemuck = { version = "1.24", features = ["derive"], optional = true }

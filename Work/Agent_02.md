@@ -533,5 +533,54 @@ rather than the atlas or the light engine.
 No Mali hardware was available; the changes are renderer/input arithmetic and
 were verified on the emulator and in CPU tests.
 
+## Task 7 — Save game wired through `rscraft-save` (Anvil)
+
+The world now persists across restarts in a real 1.8.9 save folder, not just in
+memory.
+
+### Layout
+
+- `SaveGame` (`crates/rscraft-render/src/persistence.rs`) owns
+  `<files>/world/` (`level.dat`, `region/r.x.z.mca`, `player.txt`). The folder
+  is a **sibling of `mc-cache`**, so clearing the texture cache never deletes a
+  world.
+- `level.dat` is written once from `LevelDat::new()` with the RsCraft spawn;
+  `player.txt` is `x y z yaw pitch`, written via a temp file + rename.
+- Chunks convert both ways in `rscraft_world`'s `(y<<8)|(z<<4)|x` order:
+  `Block::raw()` is `id << 4 | meta`, split into Anvil `Blocks`/`Add` and the
+  `Data` nibbles by `Section::set_block`. The height map is recomputed once per
+  chunk.
+- On save, the chunk already on disk is used as the base before the block
+  arrays are overwritten, so `Entities`, `TileEntities`, `TileTicks` and
+  unknown tags survive. Regions are grouped and each file is rebuilt with
+  `Region::write_to` (atomic temp file + rename).
+- Player: position, yaw and pitch are restored on launch; the camera yaw is
+  converted back with `PI - yaw`.
+
+### Scheduling
+
+- Every block edit sets `save_dirty` and a 2 second timer; the frame loop writes
+  once the edits settle (no write per block).
+- `suspended` (Home, Android) and `exiting`/`CloseRequested` write immediately,
+  so a backgrounded app is safe to kill.
+- Startup loads stored chunks over the fresh flat world; a missing save is a
+  new world, and a corrupt one logs and keeps the flat world.
+
+### Verification
+
+- Unit tests: edited blocks (granite metadata and an air hole) round-trip
+  through `.mca`; a second save preserves a stored `TileEntities` list; the
+  world path is the sibling of the cache.
+- Emulator (x86_64 API 34): first launch logs `save: new world`; Home logs
+  `world saved: 49 chunk(s), 4 region file(s)`; `files/world` lists
+  `level.dat`, `player.txt` and four `r.*.mca`. Relaunch logs
+  `save: loaded 49 chunk(s)`; after moving forward, `player.txt` held
+  `7.5 6.0 35.39 …` and the next launch spawned at `(7.5, 6.0, 35.4)`.
+- `rscraft-render` 105 lib tests and all integration tests pass; `rscraft-save`
+  tests still pass; clippy `-D warnings` and fmt clean.
+
+Not done yet: saving the daylight slider, game time or inventory; the world
+folder uses the flat generator name and default biomes.
+
 # Session
 - npx -y free-pi-cli@latest --session 01a254b1-ba1a-700c-9216-3e8a805a758b

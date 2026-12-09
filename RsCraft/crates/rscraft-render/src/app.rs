@@ -26,6 +26,7 @@ use crate::inventory_ui::{InventoryLayout, InventoryScreen, draw_inventory};
 use crate::lighting::{Baked, LightingPool, light_neighbourhood, snapshot};
 use crate::loader::{Loader, Stage};
 use crate::mesh::Mesh;
+use crate::persistence::{PlayerSave, SaveGame};
 use crate::rng::Rng;
 use crate::shapes;
 use crate::targeting::{self, REACH_CREATIVE, REACH_SURVIVAL};
@@ -75,9 +76,6 @@ const MAX_SUBSTEPS: u32 = 5;
 
 /// Player eye height above the feet (1.8's `EntityPlayerSP`).
 const EYE_HEIGHT: f64 = 1.62;
-
-/// Where the player starts, on the flat surface near the south rim.
-const SPAWN: (f64, f64, f64) = (7.5, 6.0, 40.5);
 
 /// A starter inventory: tools in the first three hotbar slots, building blocks
 /// next, and a few stacks in the main inventory so the crafting screen has
@@ -300,6 +298,12 @@ struct State {
     load_started: Instant,
     /// Seconds since startup, for the progress spinner.
     spinner: f32,
+    /// The save folder, when it could be opened.
+    save: Option<SaveGame>,
+    /// A block changed since the last save.
+    save_dirty: bool,
+    /// Seconds to wait for more edits before autosaving.
+    save_timer: f32,
     /// Sky and block light, updated incrementally after the initial bake.
     light: LightEngine,
     /// Two worker threads baking the initial chunk light.
@@ -469,6 +473,36 @@ impl State {
                 self.relight_when_idle = true;
             }
             self.remesh_after_edit(x, z);
+            // Debounce: keep playing, then write once the edits settle.
+            self.save_dirty = true;
+            self.save_timer = 2.0;
+        }
+    }
+
+    /// Position and look, in the form the save file stores.
+    fn player_save(&self) -> PlayerSave {
+        PlayerSave {
+            x: self.player.pos.x,
+            y: self.player.pos.y,
+            z: self.player.pos.z,
+            yaw: self.player.yaw,
+            pitch: self.camera.pitch,
+        }
+    }
+
+    /// Write the world and the player now. Called by the autosave timer and on
+    /// suspend/exit; the world is small, so this is a short synchronous write.
+    fn save_now(&mut self) {
+        let player = self.player_save();
+        let Some(save) = self.save.as_mut() else {
+            return;
+        };
+        match save.save(&self.world, player) {
+            Ok(()) => {
+                self.save_dirty = false;
+                self.save_timer = 0.0;
+            }
+            Err(e) => log::error!("save failed: {e}"),
         }
     }
 
@@ -709,7 +743,35 @@ impl ApplicationHandler for App {
             }
         };
 
-        let world = flat_world(FLAT_RADIUS);
+        // Load the saved world over the flat one: a new save starts from the
+        // same flat island, and every stored chunk replaces its flat version.
+        let save_path = SaveGame::path_for(&self.cache_root);
+        let mut world = flat_world(FLAT_RADIUS);
+        let mut save = match SaveGame::open(&save_path) {
+            Ok(save) => Some(save),
+            Err(e) => {
+                log::error!("save: cannot open {}: {e}", save_path.display());
+                None
+            }
+        };
+        if let Some(save) = save.as_mut() {
+            match save.load_into(&mut world) {
+                Ok(0) => log::info!("save: new world at {}", save_path.display()),
+                Ok(n) => log::info!("save: loaded {n} chunk(s) from {}", save_path.display()),
+                Err(e) => log::error!("save: load failed, starting flat: {e}"),
+            }
+        }
+        let start = save
+            .as_ref()
+            .and_then(SaveGame::load_player)
+            .unwrap_or_default();
+        log::info!(
+            "save: spawn at ({:.1}, {:.1}, {:.1})",
+            start.x,
+            start.y,
+            start.z
+        );
+
         let meshes = ChunkMeshes::build(&world);
         let mesh = meshes.combined();
 
@@ -762,11 +824,13 @@ impl ApplicationHandler for App {
         window.set_cursor_visible(!grabbed);
 
         let mut camera = FlyCamera::over_flat_world();
-        let player = Player::new(SPAWN.0, SPAWN.1, SPAWN.2);
+        let player = Player::new(start.x, start.y, start.z);
+        camera.yaw = std::f32::consts::PI - start.yaw.to_radians();
+        camera.pitch = start.pitch;
         camera.pos = Vec3::new(
-            SPAWN.0 as f32,
-            (SPAWN.1 + EYE_HEIGHT) as f32,
-            SPAWN.2 as f32,
+            start.x as f32,
+            (start.y + EYE_HEIGHT) as f32,
+            start.z as f32,
         );
         let mut state = State {
             window,
@@ -810,6 +874,9 @@ impl ApplicationHandler for App {
             daylight: 1.0,
             slider: DaylightSlider::new(width as f32, height as f32),
             slider_touch: None,
+            save,
+            save_dirty: false,
+            save_timer: 0.0,
         };
         if state.lighting.threads() == 0 {
             // No worker thread could start: light the (small) world once here
@@ -859,6 +926,7 @@ impl ApplicationHandler for App {
             return;
         };
         if let WindowEvent::CloseRequested = event {
+            state.save_now();
             event_loop.exit();
             return;
         }
@@ -1064,6 +1132,14 @@ impl ApplicationHandler for App {
                 // Install any light baked since the last frame. This can
                 // re-mesh chunks, so it runs before the frame's draw setup.
                 state.poll_lighting();
+
+                // Autosave a couple of seconds after the last edit.
+                if state.save_dirty {
+                    state.save_timer -= frame_dt;
+                    if state.save_timer <= 0.0 {
+                        state.save_now();
+                    }
+                }
 
                 // Finish the background asset load if it is done. The atlas is
                 // uploaded and the world re-meshed once, then the loader is
@@ -1278,6 +1354,8 @@ impl ApplicationHandler for App {
         self.paused = true;
         event_loop.set_control_flow(ControlFlow::Wait);
         if let Some(state) = self.state.as_mut() {
+            // Android can kill a paused app; get the world on disk first.
+            state.save_now();
             state.touch.cancel();
             state.keys = Keys::default();
             state.prev_fly_button = false;
@@ -1285,6 +1363,12 @@ impl ApplicationHandler for App {
             state.prev_place_button = false;
             state.break_held = false;
             state.slider_touch = None;
+        }
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(state) = self.state.as_mut() {
+            state.save_now();
         }
     }
 

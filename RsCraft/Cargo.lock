@@ -1713,6 +1713,7 @@ dependencies = [
  "rscraft-items",
  "rscraft-light",
  "rscraft-physics",
+ "rscraft-save",
  "rscraft-world",
  "wgpu",
  "winit",
