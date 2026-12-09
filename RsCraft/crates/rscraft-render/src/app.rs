@@ -48,8 +48,8 @@ use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{
-    DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, TouchPhase,
-    WindowEvent,
+    DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, StartCause,
+    TouchPhase, WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -608,7 +608,21 @@ pub struct App {
 }
 
 impl ApplicationHandler for App {
+    fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
+        if cause == StartCause::Init {
+            log::info!("stage: event loop init");
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        log::info!(
+            "stage: resumed (state {})",
+            if self.state.is_some() {
+                "exists"
+            } else {
+                "none"
+            }
+        );
         if self.state.is_some() {
             // Android calls this again after a pause. The native window may be
             // new, so the surface is recreated instead of merely reconfigured.
@@ -635,11 +649,16 @@ impl ApplicationHandler for App {
                 return;
             }
         };
+        log::info!("stage: window ready ({:?})", window.inner_size());
+        log::info!("stage: creating the renderer");
         let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             WgpuBackend::new(window.clone(), event_loop.owned_display_handle())
         }));
         let mut backend = match started {
-            Ok(Ok(backend)) => backend,
+            Ok(Ok(backend)) => {
+                log::info!("stage: renderer created");
+                backend
+            }
             Ok(Err(e)) => {
                 log::error!("cannot start the renderer: {e}");
                 event_loop.exit();
@@ -787,6 +806,7 @@ impl ApplicationHandler for App {
         );
 
         self.state = Some(state);
+        log::info!("stage: state ready; waiting for the first redraw");
     }
 
     fn window_event(
@@ -1211,6 +1231,7 @@ impl ApplicationHandler for App {
     }
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        log::info!("stage: suspended");
         // Stop redrawing and polling while the platform has us in the
         // background; `resumed` puts the loop back into `Poll`.
         self.paused = true;

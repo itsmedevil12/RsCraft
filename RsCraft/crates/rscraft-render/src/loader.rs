@@ -124,6 +124,10 @@ fn lock(shared: &Arc<Mutex<Shared>>) -> MutexGuard<'_, Shared> {
 }
 
 fn load(cache_root: &Path, shared: &Arc<Mutex<Shared>>) -> Result<Textures, String> {
+    log::info!(
+        "assets: preparing the jar cache at {}",
+        cache_root.display()
+    );
     let cache = Cache::new(cache_root);
     let jar = ensure_client_jar_with_progress(&cache, DEFAULT_VERSION, &mut |progress| {
         if let Ok(mut guard) = shared.lock() {
@@ -134,10 +138,18 @@ fn load(cache_root: &Path, shared: &Arc<Mutex<Shared>>) -> Result<Textures, Stri
         }
     })
     .map_err(|e| e.to_string())?;
+    log::info!("assets: client jar ready at {}", jar.display());
     if let Ok(mut guard) = shared.lock() {
         guard.stage = Stage::Baking;
     }
-    Textures::from_jar(&jar).map_err(|e| e.to_string())
+    log::info!("assets: baking the atlas");
+    let textures = Textures::from_jar(&jar).map_err(|e| e.to_string())?;
+    log::info!(
+        "assets: atlas baked ({}x{})",
+        textures.width(),
+        textures.height()
+    );
+    Ok(textures)
 }
 
 #[cfg(test)]

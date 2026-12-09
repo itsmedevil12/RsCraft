@@ -54,6 +54,10 @@ pub struct WgpuBackend {
     /// Vertices the current `ui_vertices` buffer can hold.
     ui_capacity: usize,
     ui_count: u32,
+    /// Frames rendered, for one-shot startup logs.
+    frames: u64,
+    /// Whether the first mesh upload has been logged.
+    mesh_logged: bool,
 }
 
 impl WgpuBackend {
@@ -84,6 +88,7 @@ impl WgpuBackend {
         let surface = instance
             .create_surface(Arc::clone(&window))
             .map_err(|e| BackendError(format!("create surface: {e}")))?;
+        log::info!("stage: surface created {width}x{height}");
 
         // Some Android drivers refuse a high-performance request while still
         // offering an adapter, so a plain one is tried before giving up.
@@ -118,47 +123,95 @@ impl WgpuBackend {
         // GLES and Vulkan drivers cannot meet, so device creation fails with
         // "limit exceeded". The adapter's own limits always fit the adapter.
         let limits = adapter.limits();
+        log::info!(
+            "adapter limits: 2d={} array={} bind_groups={} sampled_textures={} buffer={}",
+            limits.max_texture_dimension_2d,
+            limits.max_texture_array_layers,
+            limits.max_bind_groups,
+            limits.max_sampled_textures_per_shader_stage,
+            limits.max_buffer_size,
+        );
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("rscraft device"),
             required_limits: limits,
             ..Default::default()
         }))
         .map_err(|e| BackendError(format!("no device: {e}")))?;
+        // Any validation error that escapes a scope would otherwise panic inside
+        // wgpu (its default handler is fatal) and abort the app on Android.
+        device.on_uncaptured_error(Arc::new(|error: wgpu::Error| {
+            log::error!("wgpu uncaptured error: {error}");
+        }));
+        log::info!("stage: device ready");
 
         let caps = surface.get_capabilities(&adapter);
-        // The palette holds sRGB bytes and there are no textures or blending
-        // to get wrong, so a plain (non-sRGB) target is what we want: the value
-        // written lands on screen unchanged. An sRGB target is the fallback, and
-        // then the shader converts, or the colours come out double-encoded and
-        // washed out (measured: grass 95,158,53 showed as 160,200,120).
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| !f.is_srgb())
-            .or_else(|| caps.formats.first().copied())
-            .ok_or("the surface advertises no format")?;
-        log::info!(
-            "surface format {format:?} (srgb target: {})",
-            format.is_srgb()
-        );
+        if caps.formats.is_empty() {
+            return Err(BackendError("the surface advertises no format".into()));
+        }
+        {
+            let mut formats = String::new();
+            for f in &caps.formats {
+                formats.push_str(&format!("{f:?} "));
+            }
+            log::info!("surface formats: {formats}");
+        }
 
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            color_space: Default::default(),
-            width,
-            height,
-            present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: caps
-                .alpha_modes
-                .first()
-                .copied()
-                .unwrap_or(wgpu::CompositeAlphaMode::Opaque),
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
-        };
-        surface.configure(&device, &config);
+        // One Android driver can refuse a given format/present-mode pair with
+        // EGL_BAD_ALLOC; another may accept it. Try the non-sRGB formats first
+        // (the palette bytes then land on screen unchanged), then the rest, and
+        // treat a failed configure as a normal fallback instead of a fatal
+        // wgpu validation error.
+        let mut formats: Vec<wgpu::TextureFormat> = Vec::with_capacity(caps.formats.len());
+        formats.extend(caps.formats.iter().copied().filter(|f| !f.is_srgb()));
+        formats.extend(caps.formats.iter().copied().filter(|f| f.is_srgb()));
+        let present_modes = [wgpu::PresentMode::AutoVsync, wgpu::PresentMode::Fifo];
+        let alpha_mode = caps
+            .alpha_modes
+            .first()
+            .copied()
+            .unwrap_or(wgpu::CompositeAlphaMode::Opaque);
+
+        let mut config = None;
+        let mut last_error = String::from("no combination was tried");
+        'formats: for format in formats {
+            for present_mode in present_modes {
+                let candidate = wgpu::SurfaceConfiguration {
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    format,
+                    color_space: Default::default(),
+                    width,
+                    height,
+                    present_mode,
+                    alpha_mode,
+                    view_formats: vec![],
+                    desired_maximum_frame_latency: 2,
+                };
+                log::info!("stage: configuring surface {format:?} {present_mode:?}");
+                let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                surface.configure(&device, &candidate);
+                match pollster::block_on(scope.pop()) {
+                    None => {
+                        log::info!(
+                            "surface configured {format:?} {present_mode:?} (srgb target: {})",
+                            format.is_srgb()
+                        );
+                        config = Some(candidate);
+                        break 'formats;
+                    }
+                    Some(e) => {
+                        last_error = format!("{format:?}/{present_mode:?}: {e}");
+                        log::warn!("surface configure failed: {last_error}");
+                    }
+                }
+            }
+        }
+        let config = config.ok_or_else(|| {
+            BackendError(format!(
+                "cannot configure the surface ({last_error}); formats {:?}",
+                caps.formats
+            ))
+        })?;
+        let format = config.format;
 
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rscraft globals"),
@@ -171,7 +224,10 @@ impl WgpuBackend {
             label: Some("rscraft globals layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                // The fragment shader reads `globals.params.x` (daylight), so
+                // this binding must be visible to both stages; VERTEX alone
+                // makes pipeline creation fail validation on every backend.
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -296,6 +352,7 @@ impl WgpuBackend {
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(BackendError(format!("terrain pipeline: {e}")));
         }
+        log::info!("stage: terrain pipeline ready");
 
         // The UI is a separate pipeline because it needs alpha blending and no
         // depth, which cannot be changed inside one render pass.
@@ -364,8 +421,11 @@ impl WgpuBackend {
             ui_vertices,
             ui_capacity: UI_INITIAL_VERTICES,
             ui_count: 0,
+            frames: 0,
+            mesh_logged: false,
         };
         backend.make_depth();
+        log::info!("stage: renderer ready");
         Ok(backend)
     }
 
@@ -404,6 +464,11 @@ impl WgpuBackend {
     /// from the (still valid) `Window` and configured with the same size and
     /// format.
     pub fn recreate_surface(&mut self) -> Result<(), BackendError> {
+        log::info!(
+            "stage: recreating surface at {}x{}",
+            self.config.width,
+            self.config.height
+        );
         self.surface = self
             .instance
             .create_surface(Arc::clone(&self.window))
@@ -425,6 +490,14 @@ impl WgpuBackend {
     /// Replaces the terrain atlas (RGBA8, row-major). Called once the client jar
     /// has been downloaded and baked.
     pub fn set_atlas(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<(), BackendError> {
+        log::info!(
+            "stage: uploading atlas {width}x{height} ({} bytes, expected {})",
+            rgba.len(),
+            width as usize * height as usize * 4
+        );
+        // Validation errors here would otherwise panic inside wgpu (and abort
+        // the app on Android); capture them and report instead.
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let (texture, bind_group) = create_atlas(
             &self.device,
             &self.queue,
@@ -434,8 +507,12 @@ impl WgpuBackend {
             height,
             rgba,
         );
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            return Err(BackendError(format!("atlas {width}x{height}: {e}")));
+        }
         self.atlas_texture = Some(texture);
         self.atlas_bind_group = bind_group;
+        log::info!("stage: atlas uploaded");
         Ok(())
     }
 }
@@ -479,10 +556,19 @@ impl RenderBackend for WgpuBackend {
                 }),
         );
         self.index_count = mesh.indices.len() as u32;
+        if !self.mesh_logged {
+            self.mesh_logged = true;
+            log::info!(
+                "stage: first mesh uploaded ({} vertices, {} indices)",
+                mesh.vertices.len(),
+                mesh.indices.len()
+            );
+        }
         Ok(())
     }
 
     fn render(&mut self, view: &FrameView, ui: &Overlay) -> Result<(), Self::Error> {
+        self.frames += 1;
         self.upload_ui(ui);
         let globals = Globals {
             view_proj: view.view_proj.to_cols_array_2d(),
@@ -494,18 +580,34 @@ impl RenderBackend for WgpuBackend {
         // wgpu 30 reports the acquire result as an enum rather than an error:
         // timing and occlusion are normal, not failures.
         let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Success(frame) => {
+                if self.frames == 1 {
+                    log::info!(
+                        "stage: first frame presented ({}x{})",
+                        self.config.width,
+                        self.config.height
+                    );
+                }
+                frame
+            }
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
                 // Still presentable; the next resize will reconfigure.
                 frame
             }
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                log::warn!(
+                    "frame {}: surface outdated/lost; reconfiguring",
+                    self.frames
+                );
                 self.surface.configure(&self.device, &self.config);
                 return Ok(());
             }
             wgpu::CurrentSurfaceTexture::Timeout
             | wgpu::CurrentSurfaceTexture::Occluded
-            | wgpu::CurrentSurfaceTexture::Validation => return Ok(()),
+            | wgpu::CurrentSurfaceTexture::Validation => {
+                log::warn!("frame {}: surface not ready", self.frames);
+                return Ok(());
+            }
         };
         let target = frame
             .texture

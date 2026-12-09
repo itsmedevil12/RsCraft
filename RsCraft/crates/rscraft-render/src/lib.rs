@@ -60,7 +60,25 @@ pub fn init_logging() {
     static HOOK: std::sync::Once = std::sync::Once::new();
     HOOK.call_once(|| {
         std::panic::set_hook(Box::new(|info| {
-            log::error!("PANIC: {info}");
+            // Log the file and line explicitly: on Android the default hook's
+            // message is easy to lose in logcat, and a panic that unwinds into
+            // the platform aborts the process with no other trace.
+            let location = match info.location() {
+                Some(l) => format!("{}:{}:{}", l.file(), l.line(), l.column()),
+                None => "<unknown location>".to_owned(),
+            };
+            let payload = info.payload();
+            let message = payload
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "<non-string panic>".to_owned());
+            let thread = std::thread::current();
+            let name = thread.name().unwrap_or("<unnamed>");
+            log::error!("PANIC in thread '{name}' at {location}: {message}");
+            // A panic on the render thread usually ends the process on Android;
+            // flush so the line is not lost with the logger.
+            log::logger().flush();
         }));
     });
 
