@@ -1,0 +1,15 @@
+[package]
+name = "rscraft-ui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rscraft-assets = { path = "../rscraft-assets" }
+# Public-domain 8x8 bitmap font, used only when the client jar's ascii.png is
+# missing. No Mojang pixels are embedded.
+font8x8 = "0.3"
+# PNG output for the dev preview tool; the UI itself only emits draw lists.
+flate2 = "1"
+log = "0.4"
