@@ -89,8 +89,8 @@ the JIT handles well; the crate is a plain release build.
 |---|---|---|---|
 | Biome layer stack, per chunk | 180,522 ns | 130,001 ns | **1.39x faster** |
 | Biome layer stack, chunks/sec | 5,541 | 7,692 | 1.39x |
-| Full chunk (terrain, caves, surface) | not measured | 2,688,538 ns | — |
-| Full chunk, chunks/sec | not measured | 371 | — |
+| Full chunk (terrain, caves, surface) | not measured | 2,333,744 ns | — |
+| Full chunk, chunks/sec | not measured | 428 | — |
 
 Caveats, stated rather than buried:
 
@@ -105,6 +105,50 @@ Caveats, stated rather than buried:
   yet, and it also does less work — no populate pass, no structures.
 * The crate allocates a fresh `Vec` per layer per call where Java reuses `IntCache`
   buffers, so this is not a measurement of a tuned implementation.
+
+## Optimisation, measured
+
+Profile first (`examples/bench_phases.rs`), then change only what the profile names.
+
+| Phase | Share of a chunk |
+|---|---|
+| surface height per column (density noise) | 70-75% |
+| biome per column + biome grid | 15-20% |
+| surface layers | 3-4% |
+| column tops | 3-4% |
+| stone fill | 2-3% |
+| caves | 0.4% |
+| bedrock | 0.2% |
+| block array allocation | 0.1% |
+
+Caves looked expensive and are 0.4%. The noise is 3/4 of the time and is the one
+thing that must stay untouched, because it is the only part verified bit-for-bit
+against 1.8.9 (0 of 921 values).
+
+Two safe changes, both proven output-identical by hashing 64 chunks
+(`tests/chunk_output_hash.rs`):
+
+| Change | Chunks/sec | ns/chunk |
+|---|---|---|
+| before | 334 | 2,997,378 |
+| `chunk` passes the biome it already sampled instead of `surface_height` sampling it again | 414 | 2,416,369 |
+| column-top scan starts at the surface instead of the build limit | **428** | **2,333,744** |
+
+That is 22% faster with byte-identical output. The numbers are back-to-back runs of
+the same binary with the same 8 reps; run-to-run variance is around 5-10%, so read
+it as "a fifth faster".
+
+## The next win is a correctness change, not a micro-optimisation
+
+`chunk` still takes its biomes from the climate classifier, at roughly 1.8 us per
+column inclusive of the biome grid, about 15% of a chunk. The exact layer stack
+costs 130 us **per chunk** for all 256 columns, three and a half times cheaper and,
+unlike the classifier, identical to the server.
+
+Wiring `overworld()` into `WorldGen::chunk` is therefore both a speed win and the
+last correctness gap in biome sampling. It changes generated terrain, because the
+base height comes from the biome, so it has to land together with a regenerated
+`chunk_output_hash` constant and a fresh look at the terrain tests.
 
 ## Reproduce
 

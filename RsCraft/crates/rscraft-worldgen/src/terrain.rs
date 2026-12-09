@@ -206,7 +206,8 @@ impl Terrain {
         let detail = self.height_noise.detail.sample2(x / 34.0, z / 34.0) * 0.22;
         // A low-frequency mask so some regions are flatter than others, the way
         // plains and hills differ.
-        let flatten = (self.height_noise.flatten.sample2(x / 640.0, z / 640.0) * 0.5 + 0.5).clamp(0.0, 1.0);
+        let flatten =
+            (self.height_noise.flatten.sample2(x / 640.0, z / 640.0) * 0.5 + 0.5).clamp(0.0, 1.0);
 
         // A floor under the relief matters: with `variation` alone, a plains
         // column lands only a few blocks either side of its base height and the
@@ -251,8 +252,25 @@ impl Terrain {
         grid: &BiomeGrid,
         local: (usize, usize),
     ) -> f64 {
-        let land = self.height_at(world_x, world_z, grid, local);
         let biome = self.biomes.biome_at(world_x, world_z);
+        self.surface_height_for(biome, world_x, world_z, grid, local)
+    }
+
+    /// The same as [`Terrain::surface_height`], for callers that already know the
+    /// column's biome.
+    ///
+    /// Sampling the biome is one of the two most expensive things in chunk
+    /// generation, and `WorldGen::chunk` needs the biome anyway, so passing it in
+    /// removes a second lookup per column for identical output.
+    pub fn surface_height_for(
+        &self,
+        biome: &Biome,
+        world_x: i32,
+        world_z: i32,
+        grid: &BiomeGrid,
+        local: (usize, usize),
+    ) -> f64 {
+        let land = self.height_at(world_x, world_z, grid, local);
         if is_oceanic(biome) || land < f64::from(SEA_LEVEL) {
             self.sea_floor_at(world_x, world_z, grid, local).min(land)
         } else {
@@ -343,8 +361,14 @@ mod tests {
             // clamp and relief are applied to it identically only where the
             // biome parameters agree, so compare the noise directly instead.
             let _ = (a, b);
-            let na = terrain.height_noise.main.sample2(15.0 / 180.0, z as f64 / 180.0);
-            let nb = terrain.height_noise.main.sample2(16.0 / 180.0, z as f64 / 180.0);
+            let na = terrain
+                .height_noise
+                .main
+                .sample2(15.0 / 180.0, z as f64 / 180.0);
+            let nb = terrain
+                .height_noise
+                .main
+                .sample2(16.0 / 180.0, z as f64 / 180.0);
             assert!((na - nb).abs() < 0.1, "noise jumps at the chunk edge");
         }
     }

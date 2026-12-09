@@ -17,7 +17,7 @@ const WARMUP: usize = 2;
 const REPS: usize = 4;
 const CHUNK_SIDE: i32 = 16; // 256 chunks
 const CHUNK_WARMUP: usize = 1;
-const CHUNK_REPS: usize = 3;
+const CHUNK_REPS: usize = 8;
 
 fn biome_pass(layer: &mut dyn rscraft_worldgen::layer::LayerSource) -> u128 {
     let origin = -(GRID_SIDE / 2);

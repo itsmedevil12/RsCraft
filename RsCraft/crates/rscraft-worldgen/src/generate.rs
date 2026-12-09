@@ -207,9 +207,13 @@ impl WorldGen {
                 let biome = self.terrain.biomes().biome_at(world_x, world_z);
                 biomes[column] = biome.id;
 
-                let height =
-                    self.terrain
-                        .surface_height(world_x, world_z, &grid, (local_x, local_z));
+                let height = self.terrain.surface_height_for(
+                    biome,
+                    world_x,
+                    world_z,
+                    &grid,
+                    (local_x, local_z),
+                );
                 // The top stone block, never above the build limit.
                 let solid_y = (height.floor() as i32).clamp(1, WORLD_HEIGHT as i32 - 2);
                 surface_heights[column] = solid_y;
@@ -247,8 +251,13 @@ impl WorldGen {
         // Recompute the column tops now that caves and water have moved them.
         for local_x in 0..CHUNK_SIZE {
             for local_z in 0..CHUNK_SIZE {
+                // Nothing is ever placed above the surface or the water level, so the
+                // scan can start there instead of at the build limit.
+                let column = (local_z << 4) | local_x;
+                let ceiling = (surface_heights[column].max(SEA_LEVEL) as usize + 2)
+                    .min(WORLD_HEIGHT - 1);
                 let mut top = -1i16;
-                for y in (0..WORLD_HEIGHT).rev() {
+                for y in (0..=ceiling).rev() {
                     if !blocks[index(local_x, y, local_z)].is_air() {
                         top = y as i16;
                         break;
