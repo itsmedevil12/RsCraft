@@ -79,6 +79,33 @@ correct one would have been one-directional.
 
 The biome stage is done and pinned, so none of these can be blamed on it any more.
 
+## Benchmarks
+
+Measured on the same machine, same seed 12345, same 101x101 chunk grid, best of
+several reps after warmup. Java runs on JDK 25 with the 8-year-old 1.8.9 code, which
+the JIT handles well; the crate is a plain release build.
+
+| Stage | Java 1.8.9 | RsCraft | Ratio |
+|---|---|---|---|
+| Biome layer stack, per chunk | 180,522 ns | 130,001 ns | **1.39x faster** |
+| Biome layer stack, chunks/sec | 5,541 | 7,692 | 1.39x |
+| Full chunk (terrain, caves, surface) | not measured | 2,688,538 ns | — |
+| Full chunk, chunks/sec | not measured | 371 | — |
+
+Caveats, stated rather than buried:
+
+* The biome row is the only apples-to-apples comparison: both sides run the same
+  algorithm over the same chunk grid and produce identical output (0 of 160000
+  cells differ).
+* Run-to-run variance is around 15-20% on both sides, so treat 1.39x as "a third
+  faster", not as a precise figure.
+* Java's full-chunk path could not be driven headlessly inside the budget: the
+  `World` bootstrap needs a live `WorldChunkManager` and the provider NPEs before
+  generating. The crate's 2.69 ms/chunk therefore has no Java counterpart here
+  yet, and it also does less work — no populate pass, no structures.
+* The crate allocates a fresh `Vec` per layer per call where Java reuses `IntCache`
+  buffers, so this is not a measurement of a tuned implementation.
+
 ## Reproduce
 
 ```bash
@@ -96,6 +123,11 @@ cargo run -q -p rscraft-worldgen --example river_probe_cmp
 
 # the number that matters: stored biomes over 625 chunks
 cargo run -q --release -p rscraft-worldgen --example biome_diff -- .local/reference-12345.bin
+
+# throughput, both sides
+cd .local/mc189 && javac -cp "srg.jar:probe" -d probe probe/BenchWorld.java probe/Bench.java \
+  && java -cp "srg.jar:probe" Bench && cd ../..
+cargo run -q --release -p rscraft-worldgen --example bench
 
 cargo test -q -p rscraft-worldgen
 ```
