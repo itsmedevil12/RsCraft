@@ -192,8 +192,11 @@ pub fn replace_blocks_for_biome(
     );
     let _ = (_a, _b, _c);
 
-    for x in 0..16usize {
-        for z in 0..16usize {
+    // Hypothesis test: the stream is attached to columns, so if vanilla iterates z
+    // outside and x inside, every column's draws are offset from mine. Swapping is
+    // the cheapest way to find out which it is.
+    for z in 0..16usize {
+        for x in 0..16usize {
             let biome = biomes[x + z * 16].clamp(0, 255) as u16;
             let top_id = lookup(TOP, biome, crate::blocks::ID_GRASS);
             let filler_id = lookup(FILLER, biome, crate::blocks::ID_DIRT);

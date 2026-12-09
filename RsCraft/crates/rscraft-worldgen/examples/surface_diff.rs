@@ -62,6 +62,8 @@ fn main() {
     let mut biome_total = 0u64;
     let mut biome_matching = 0u64;
     let mut biome_examples: Vec<(i32, i32, usize, usize, i32, i32)> = Vec::new();
+    let mut per_chunk: Vec<(i32, i32, u64, HashMap<(u16, u16), u64>)> = Vec::new();
+    let mut bedrock_by_y = [0u64; 8];
 
     let mut offset = 20usize;
     for _ in 0..count {
@@ -109,6 +111,8 @@ fn main() {
             i32::from(SEA_LEVEL),
         );
 
+        let mut chunk_pairs: HashMap<(u16, u16), u64> = HashMap::new();
+        let mut chunk_mismatch = 0u64;
         for y in 0..WORLD_HEIGHT {
             for z in 0..CHUNK_SIZE {
                 for x in 0..CHUNK_SIZE {
@@ -121,10 +125,16 @@ fn main() {
                         matching += 1;
                     } else {
                         *pairs.entry((reference, mine)).or_default() += 1;
+                        *chunk_pairs.entry((reference, mine)).or_default() += 1;
+                        if y < 8 && (reference == 7 || mine == 7) {
+                            bedrock_by_y[y] += 1;
+                        }
+                        chunk_mismatch += 1;
                     }
                 }
             }
         }
+        per_chunk.push((chunk_x, chunk_z, chunk_mismatch, chunk_pairs));
     }
 
     println!(
@@ -147,6 +157,25 @@ fn main() {
         "blocks matching {matching} of {total} ({:.2}%)",
         100.0 * matching as f64 / total as f64
     );
+    println!("bedrock mismatches by y (0..7): {bedrock_by_y:?}");
+    per_chunk.sort_by(|a, b| b.2.cmp(&a.2));
+    println!("worst ten chunks by mismatching blocks");
+    for (chunk_x, chunk_z, mismatched, chunk_pairs) in per_chunk.iter().take(10) {
+        let mut top: Vec<((u16, u16), u64)> = chunk_pairs.clone().into_iter().collect();
+        top.sort_by(|a, b| b.1.cmp(&a.1));
+        let shown: Vec<String> = top
+            .iter()
+            .take(3)
+            .map(|((reference, mine), count)| format!("{}->{} {count}", name(*reference), name(*mine)))
+            .collect();
+        println!(
+            "  ({chunk_x:>4},{chunk_z:>4})  {mismatched:>5} of 65536   {}",
+            shown.join("  ")
+        );
+    }
+    let clean = per_chunk.iter().filter(|(_, _, m, _)| *m == 0).count();
+    println!("chunks with no mismatching block at all: {clean} of {count}");
+
     let mut worst: Vec<((u16, u16), u64)> = pairs.into_iter().collect();
     worst.sort_by(|a, b| b.1.cmp(&a.1));
     println!("reference -> mine, worst ten");
