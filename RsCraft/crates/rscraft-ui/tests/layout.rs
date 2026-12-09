@@ -2,7 +2,7 @@
 
 use rscraft_ui::screens::{Screen, UiState, build};
 use rscraft_ui::texture::TextureSet;
-use rscraft_ui::widgets::{Hotbar, ItemIcon, ListRow, ListWidget, Rect};
+use rscraft_ui::widgets::{Hotbar, ItemIcon, ListRow, ListWidget, Rect, ScrollArea, TapDrag};
 use rscraft_ui::{Color, UiScale};
 
 fn fallback() -> TextureSet {
@@ -162,4 +162,107 @@ fn text_measurement_and_ellipsis_work_with_the_fallback_font() {
     let clipped = set.font.ellipsize("A very long button label", 60.0, 1.0);
     assert!(set.font.width(&clipped, 1.0) <= 60.0);
     assert!(clipped.ends_with("..."));
+}
+
+#[test]
+fn the_video_screen_scrolls_to_the_last_option_with_done_fixed() {
+    let set = fallback();
+    let mut state = UiState::default();
+    let size = (854.0, 480.0);
+    let top = build(Screen::Video1, &set, &state, size);
+    let done_y = top
+        .hits
+        .iter()
+        .find(|hit| hit.id == "done")
+        .expect("done")
+        .rect
+        .y;
+    let visible = |output: &rscraft_ui::screens::ScreenOutput, id: &str| {
+        output.hits.iter().any(|hit| hit.id == id)
+    };
+    assert!(
+        visible(&top, "graphics"),
+        "first option is visible at the top"
+    );
+    assert!(!visible(&top, "shadows"), "last option needs scrolling");
+
+    state.set_scroll("video", 10_000.0);
+    let bottom = build(Screen::Video1, &set, &state, size);
+    assert!(visible(&bottom, "shadows"), "last option after scrolling");
+    assert!(visible(&bottom, "done"), "done stays fixed");
+    assert!(!visible(&bottom, "graphics"), "first option scrolled away");
+    let done_after = bottom
+        .hits
+        .iter()
+        .find(|hit| hit.id == "done")
+        .expect("done")
+        .rect
+        .y;
+    assert!((done_after - done_y).abs() < 0.01, "done did not move");
+
+    // Every drawn row is wholly inside the list viewport.
+    for hit in &bottom.hits {
+        if hit.id != "done" {
+            assert!(hit.rect.y >= 30.0 && hit.rect.bottom() <= bottom.scale.height - 32.0);
+        }
+    }
+}
+
+#[test]
+fn scroll_drag_clamps_and_inertia_decays() {
+    let max = 80.0;
+    let mut area = ScrollArea::default();
+    area.begin_drag();
+    area.drag_by(1_000.0, max);
+    assert_eq!(area.offset, 0.0);
+    area.drag_by(-1_000.0, max);
+    assert_eq!(area.offset, max);
+    area.end_drag();
+    assert_eq!(area.velocity, 0.0, "hitting the end stops inertia");
+
+    let mut state = UiState::default();
+    state.begin_drag("video");
+    state.drag_scroll("video", -40.0, max);
+    state.end_drag("video");
+    let first = state.scroll("video");
+    state.tick_scroll("video", max, 0.016);
+    assert!(state.scroll("video") > first, "inertia keeps scrolling");
+    for _ in 0..200 {
+        state.tick_scroll("video", max, 0.016);
+    }
+    assert!(state.scroll("video") <= max);
+    assert_eq!(state.velocities.get("video").copied(), Some(0.0));
+}
+
+#[test]
+fn a_short_touch_is_a_tap_and_a_long_one_is_a_drag() {
+    let mut gesture = TapDrag::default();
+    gesture.down((10.0, 10.0));
+    gesture.moved((12.0, 13.0));
+    assert!(!gesture.is_drag());
+    assert!(gesture.up(), "3.6 px is a tap");
+
+    gesture.down((10.0, 10.0));
+    gesture.moved((10.0, 4.0));
+    gesture.moved((10.0, -14.0));
+    assert!(gesture.is_drag());
+    assert!(!gesture.up(), "24 px is a drag");
+}
+
+#[test]
+fn hotbar_uses_the_189_pixel_geometry() {
+    let hotbar = Hotbar::at_bottom(427.0, 240.0);
+    assert!(
+        (hotbar.rect.y - 218.0).abs() < 0.01,
+        "flush with the bottom"
+    );
+    for index in 0..9 {
+        let slot = hotbar.slot_rect(index);
+        assert!((slot.x - (hotbar.rect.x + 3.0 + index as f32 * 20.0)).abs() < 0.01);
+        assert!((slot.y - 221.0).abs() < 0.01);
+        assert!((slot.w - 20.0).abs() < 0.01 && (slot.h - 20.0).abs() < 0.01);
+    }
+    let scale = UiScale::fit(854.0, 480.0);
+    assert_eq!(scale.factor.fract(), 0.0, "one integer GUI scale");
+    assert!((hotbar.rect.w - 182.0).abs() < 0.01);
 }

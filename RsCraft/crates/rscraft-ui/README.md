@@ -6,7 +6,8 @@ never touches a GPU.
 
 ## Assets
 
-* The 1.8.9 font (`textures/font/ascii.png`), GUI sprites
+* The 1.8.9 font (`textures/font/ascii.png`, plus `glyph_sizes.bin` and the
+  `unicode_page_XX.png` pages loaded on demand for non-ASCII text), GUI sprites
   (`textures/gui/widgets.png`, `options_background.png`,
   `title/minecraft.png`, a panorama) and item/block icons are read **at
   runtime** from the user's cached client jar through `rscraft-assets`.
@@ -22,9 +23,13 @@ are authored in logical units (427x240 at 854x480) and every hit rectangle is in
 the same space, so a touch converts with `scale.to_logical(x, y)`.
 
 Screens implemented from the reference set: title, select world, multiplayer,
-options, both video settings pages, controls, sound, chat, skin, language,
-resource packs and snooper. `Hotbar` provides the 9-slot bar with selection, item
-icons, counts and durability.
+options, one scrolling video settings screen with all 16 options, controls,
+sound, chat, skin, language, resource packs and snooper. Lists that are taller
+than their viewport scroll with a scrollbar; `UiState::begin_drag` /
+`drag_scroll` / `tick_scroll` add touch inertia, and `TapDrag` separates a tap
+from a drag. `Hotbar` follows 1.8 geometry exactly: a 182x22 strip at
+`width/2-91, height-22`, slots 20 px apart, 16x16 items at the slot origin and a
+24x24 selector at `-1,-1`. Slider labels are drawn after the knob.
 
 ## Example
 

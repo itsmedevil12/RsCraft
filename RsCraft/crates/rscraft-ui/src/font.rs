@@ -21,6 +21,9 @@ pub struct Font {
     widths: Vec<u8>,
     /// Whether this atlas came from the public-domain fallback.
     pub fallback: bool,
+    /// `glyph_sizes.bin` for the Unicode pages (65536 bytes), when the jar has
+    /// it. ASCII still uses the ascii.png advances.
+    unicode: Option<Vec<u8>>,
 }
 
 impl Font {
@@ -38,6 +41,7 @@ impl Font {
             cell: 8,
             widths: vec![6; 96],
             fallback: true,
+            unicode: None,
         }
     }
 
@@ -88,12 +92,43 @@ impl Font {
             cell,
             widths,
             fallback,
+            unicode: None,
         }
+    }
+
+    /// Attach `glyph_sizes.bin`, enabling non-ASCII advances.
+    pub fn with_unicode_sizes(mut self, sizes: Vec<u8>) -> Self {
+        self.unicode = Some(sizes);
+        self
+    }
+
+    /// Whether Unicode pages can supply non-ASCII glyphs.
+    pub fn has_unicode(&self) -> bool {
+        self.unicode.is_some()
+    }
+
+    /// The raw `glyph_sizes.bin`, when loaded.
+    pub fn unicode_sizes(&self) -> Option<&[u8]> {
+        self.unicode.as_deref()
     }
 
     /// The advance of one character, in logical pixels at scale 1.
     pub fn advance(&self, ch: char) -> f32 {
-        let index = (ch as u32).saturating_sub(self.first) as usize;
+        let code = ch as u32;
+        if code >= 128 {
+            if let Some(sizes) = &self.unicode {
+                let Some(&byte) = sizes.get(code as usize) else {
+                    return 6.0;
+                };
+                if byte != 0 {
+                    let start = (byte >> 4) as f32;
+                    let end = (byte & 15) as f32;
+                    return (end - start + 1.0).clamp(1.0, 16.0);
+                }
+            }
+            return 6.0;
+        }
+        let index = code.saturating_sub(self.first) as usize;
         self.widths.get(index).copied().unwrap_or(6) as f32
     }
 
@@ -125,6 +160,9 @@ impl Font {
 
     /// Normalised UV rectangle for a glyph, or `None` outside the atlas.
     pub fn glyph_uv(&self, ch: char) -> Option<[f32; 4]> {
+        if (ch as u32) >= 128 {
+            return None;
+        }
         let index = (ch as u32).checked_sub(self.first)?;
         let cell = self.cell.max(1) as f32;
         let columns = self.columns.max(1);
@@ -142,6 +180,28 @@ impl Font {
             (col + 1.0) * cell / tw,
             (row + 1.0) * cell / th,
         ])
+    }
+
+    /// UV cell for a non-ASCII glyph inside its 256x256 Unicode page.
+    pub fn unicode_uv(&self, ch: char) -> Option<[f32; 4]> {
+        if (ch as u32) < 128 || self.unicode.is_none() {
+            return None;
+        }
+        let code = ch as u32;
+        let col = (code % 16) as f32;
+        let row = ((code % 256) / 16) as f32;
+        let cell = 16.0;
+        Some([
+            col * cell / 256.0,
+            row * cell / 256.0,
+            (col + 1.0) * cell / 256.0,
+            (row + 1.0) * cell / 256.0,
+        ])
+    }
+
+    /// True when the character should come from a Unicode page.
+    pub fn uses_unicode(&self, ch: char) -> bool {
+        (ch as u32) >= 128 && self.unicode.is_some()
     }
 
     /// Line height in logical pixels at scale 1.

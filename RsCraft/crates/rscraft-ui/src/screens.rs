@@ -19,7 +19,6 @@ pub enum Screen {
     Multiplayer,
     Options,
     Video1,
-    Video2,
     Controls,
     Sound,
     Chat,
@@ -30,13 +29,12 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 13] = [
+    pub const ALL: [Screen; 12] = [
         Screen::Title,
         Screen::SelectWorld,
         Screen::Multiplayer,
         Screen::Options,
         Screen::Video1,
-        Screen::Video2,
         Screen::Controls,
         Screen::Sound,
         Screen::Chat,
@@ -53,7 +51,6 @@ impl Screen {
             Screen::Multiplayer => "multiplayer",
             Screen::Options => "options",
             Screen::Video1 => "video-1",
-            Screen::Video2 => "video-2",
             Screen::Controls => "controls",
             Screen::Sound => "sound",
             Screen::Chat => "chat",
@@ -82,6 +79,10 @@ pub struct UiState {
     pub toggles: BTreeMap<&'static str, bool>,
     /// Slider overrides in 0..=1.
     pub sliders: BTreeMap<&'static str, f32>,
+    /// Scroll velocity per list, for touch inertia after a drag.
+    pub velocities: BTreeMap<&'static str, f32>,
+    /// The list currently being dragged.
+    pub dragging: Option<&'static str>,
 }
 
 impl Default for UiState {
@@ -91,11 +92,13 @@ impl Default for UiState {
             pressed: false,
             world_selected: Some(0),
             server_selected: None,
-            language_selected: None,
+            language_selected: Some(0),
             pack_selected: Some(0),
             scrolls: BTreeMap::new(),
             toggles: BTreeMap::new(),
             sliders: BTreeMap::new(),
+            velocities: BTreeMap::new(),
+            dragging: None,
         }
     }
 }
@@ -107,6 +110,48 @@ impl UiState {
 
     pub fn set_scroll(&mut self, key: &'static str, value: f32) {
         self.scrolls.insert(key, value.max(0.0));
+        self.velocities.insert(key, 0.0);
+    }
+
+    /// Start a touch drag on a scrollable list.
+    pub fn begin_drag(&mut self, key: &'static str) {
+        self.dragging = Some(key);
+        self.velocities.insert(key, 0.0);
+    }
+
+    /// Move an active drag by `dy` logical pixels (finger up is negative).
+    pub fn drag_scroll(&mut self, key: &'static str, dy: f32, max: f32) {
+        let offset = (self.scroll(key) - dy).clamp(0.0, max);
+        self.scrolls.insert(key, offset);
+        self.velocities.insert(key, -dy * 30.0);
+    }
+
+    pub fn end_drag(&mut self, key: &'static str) {
+        if self.dragging == Some(key) {
+            self.dragging = None;
+        }
+    }
+
+    /// Apply inertia for a list. Call once per frame before building.
+    pub fn tick_scroll(&mut self, key: &'static str, max: f32, dt: f32) {
+        if self.dragging == Some(key) {
+            return;
+        }
+        let mut velocity = self.velocities.get(key).copied().unwrap_or(0.0);
+        if velocity == 0.0 {
+            return;
+        }
+        let offset = self.scroll(key) + velocity * dt;
+        let clamped = offset.clamp(0.0, max);
+        if (clamped - offset).abs() > 0.01 {
+            velocity = 0.0;
+        }
+        velocity *= 0.85f32.powf((dt * 60.0).clamp(0.0, 4.0));
+        if velocity.abs() < 2.0 {
+            velocity = 0.0;
+        }
+        self.scrolls.insert(key, clamped);
+        self.velocities.insert(key, velocity);
     }
 
     pub fn toggle(&self, key: &'static str, default: bool) -> bool {
@@ -176,8 +221,7 @@ pub fn build(
         Screen::SelectWorld => select_world(&mut ctx),
         Screen::Multiplayer => multiplayer(&mut ctx),
         Screen::Options => options(&mut ctx),
-        Screen::Video1 => video(&mut ctx, false),
-        Screen::Video2 => video(&mut ctx, true),
+        Screen::Video1 => video(&mut ctx),
         Screen::Controls => controls(&mut ctx),
         Screen::Sound => sound(&mut ctx),
         Screen::Chat => chat(&mut ctx),
@@ -708,187 +752,63 @@ fn options(ctx: &mut Ctx<'_>) {
     );
 }
 
-fn video(ctx: &mut Ctx<'_>, page2: bool) {
+/// All 16 video options in one list. Two columns, eight rows, scrolled when
+/// the window is shorter than 8 * 24 + padding; Done stays pinned to the
+/// bottom of the screen.
+fn video(ctx: &mut Ctx<'_>) {
     ctx.background();
     ctx.title("Video Settings");
-    let (left, right) = two_columns(ctx.w);
-    let y = |row: usize| 38.0 + row as f32 * 24.0;
-    if !page2 {
-        ctx.button("graphics", left, y(0), 150.0, 20.0, "Graphics: Fancy", true);
-        ctx.button(
-            "smooth",
-            left,
-            y(1),
-            150.0,
-            20.0,
-            "Smooth Lighting: Maximum",
-            true,
-        );
-        ctx.button(
-            "anaglyph",
-            left,
-            y(2),
-            150.0,
-            20.0,
-            "3D Anaglyph: OFF",
-            true,
-        );
-        ctx.button("guiscale", left, y(3), 150.0, 20.0, "GUI Scale: Auto", true);
-        ctx.button("clouds", left, y(4), 150.0, 20.0, "Clouds: Fancy", true);
-        ctx.button(
-            "fullscreen",
-            left,
-            y(5),
-            150.0,
-            20.0,
-            "Fullscreen: OFF",
-            true,
-        );
-        ctx.slider("mipmap", left, y(6), 150.0, 20.0, "Mipmap Levels: 4", 1.0);
 
-        ctx.slider(
-            "render",
-            right,
-            y(0),
-            150.0,
-            20.0,
-            "Render Distance: 12 chunks",
-            0.75,
-        );
-        ctx.slider(
-            "fps",
-            right,
-            y(1),
-            150.0,
-            20.0,
-            "Max Framerate: 120 fps",
-            0.5,
-        );
-        ctx.button(
-            "bobbing",
-            right,
-            y(2),
-            150.0,
-            20.0,
-            "View Bobbing: ON",
-            true,
-        );
-        ctx.slider(
-            "brightness",
-            right,
-            y(3),
-            150.0,
-            20.0,
-            "Brightness: Moody",
-            0.2,
-        );
-        ctx.button(
-            "particles",
-            right,
-            y(4),
-            150.0,
-            20.0,
-            "Particles: All",
-            true,
-        );
-        ctx.button("vsync", right, y(5), 150.0, 20.0, "Use VSync: ON", true);
-        ctx.button(
-            "alt",
-            right,
-            y(6),
-            150.0,
-            20.0,
-            "Alternate Blocks: ON",
-            true,
-        );
-    } else {
-        ctx.button(
-            "smooth",
-            left,
-            y(0),
-            150.0,
-            20.0,
-            "Smooth Lighting: Maximum",
-            true,
-        );
-        ctx.button(
-            "anaglyph",
-            left,
-            y(1),
-            150.0,
-            20.0,
-            "3D Anaglyph: OFF",
-            true,
-        );
-        ctx.button("guiscale", left, y(2), 150.0, 20.0, "GUI Scale: Auto", true);
-        ctx.button("clouds", left, y(3), 150.0, 20.0, "Clouds: Fancy", true);
-        ctx.button(
-            "fullscreen",
-            left,
-            y(4),
-            150.0,
-            20.0,
-            "Fullscreen: OFF",
-            true,
-        );
-        ctx.slider("mipmap", left, y(5), 150.0, 20.0, "Mipmap Levels: 4", 1.0);
-        ctx.button("vbo", left, y(6), 150.0, 20.0, "Use VBOs: OFF", true);
+    const OPTIONS: [(&str, &str, Option<f32>); 16] = [
+        ("graphics", "Graphics: Fancy", None),
+        ("render", "Render Distance: 12 chunks", Some(0.75)),
+        ("smooth", "Smooth Lighting: Maximum", None),
+        ("fps", "Max Framerate: 120 fps", Some(0.5)),
+        ("anaglyph", "3D Anaglyph: OFF", None),
+        ("bobbing", "View Bobbing: ON", None),
+        ("guiscale", "GUI Scale: Auto", None),
+        ("brightness", "Brightness: Moody", Some(0.2)),
+        ("clouds", "Clouds: Fancy", None),
+        ("particles", "Particles: All", None),
+        ("fullscreen", "Fullscreen: OFF", None),
+        ("vsync", "Use VSync: ON", None),
+        ("mipmap", "Mipmap Levels: 4", Some(1.0)),
+        ("alt", "Alternate Blocks: ON", None),
+        ("vbo", "Use VBOs: OFF", None),
+        ("shadows", "Entity Shadows: ON", None),
+    ];
 
-        ctx.slider(
-            "fps",
-            right,
-            y(0),
-            150.0,
-            20.0,
-            "Max Framerate: 120 fps",
-            0.5,
-        );
-        ctx.button(
-            "bobbing",
-            right,
-            y(1),
-            150.0,
-            20.0,
-            "View Bobbing: ON",
-            true,
-        );
-        ctx.slider(
-            "brightness",
-            right,
-            y(2),
-            150.0,
-            20.0,
-            "Brightness: Moody",
-            0.2,
-        );
-        ctx.button(
-            "particles",
-            right,
-            y(3),
-            150.0,
-            20.0,
-            "Particles: All",
-            true,
-        );
-        ctx.button("vsync", right, y(4), 150.0, 20.0, "Use VSync: ON", true);
-        ctx.button(
-            "alt",
-            right,
-            y(5),
-            150.0,
-            20.0,
-            "Alternate Blocks: ON",
-            true,
-        );
-        ctx.button(
-            "shadows",
-            right,
-            y(6),
-            150.0,
-            20.0,
-            "Entity Shadows: ON",
-            true,
-        );
+    let area = Rect::new(4.0, 30.0, ctx.w - 8.0, (ctx.h - 62.0).max(0.0));
+    let column_w = ((ctx.w - 12.0) * 0.5).min(150.0);
+    let left = (ctx.w * 0.5 - column_w - 2.0).max(4.0);
+    let right = (ctx.w * 0.5 + 2.0).min(ctx.w - column_w - 4.0);
+    let rows = 8.0;
+    let content_h = rows * 24.0 + 8.0;
+    let max = (content_h - area.h).max(0.0);
+    let offset = ctx.state.scroll("video").clamp(0.0, max);
+
+    for (index, (id, label, slider)) in OPTIONS.iter().enumerate() {
+        let row = (index / 2) as f32;
+        let x = if index % 2 == 0 { left } else { right };
+        let y = area.y + 4.0 + row * 24.0 - offset;
+        if y < area.y || y + 20.0 > area.bottom() {
+            continue;
+        }
+        // Scroll moves whole rows only, so a button is never clipped by the
+        // list edge; rows that do not fit are simply not drawn or hit.
+        match slider {
+            Some(value) => ctx.slider(id, x, y, column_w, 20.0, label, *value),
+            None => ctx.button(id, x, y, column_w, 20.0, label, true),
+        }
+    }
+    if max > 0.0 {
+        let track = Rect::new(ctx.w - 8.0, area.y, 6.0, area.h);
+        ctx.list
+            .rect(track.x, track.y, track.w, track.h, theme::PANEL);
+        let thumb_h = (area.h * area.h / content_h).clamp(12.0, area.h);
+        let thumb_y = track.y + (track.h - thumb_h) * (offset / max);
+        ctx.list
+            .rect(track.x, thumb_y, track.w, thumb_h, theme::BUTTON_LIGHT);
     }
     ctx.button(
         "done",

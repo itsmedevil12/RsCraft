@@ -52,7 +52,7 @@ impl Raster {
                         continue;
                     };
                     self.textured_quad(
-                        tex,
+                        &tex,
                         *texture,
                         [
                             (x * f, y * f),
@@ -152,21 +152,22 @@ impl Raster {
         center: (f32, f32),
     ) {
         let font = &set.font;
-        let Some(texture) = set.get(font.texture) else {
-            return;
-        };
         let mut pen = x;
         for ch in text.chars() {
             let advance = font.advance(ch) * pixel_scale;
-            if let Some(uv) = font.glyph_uv(ch) {
+            if let Some(glyph) = set.glyph(ch) {
+                let size = glyph.cell * pixel_scale;
                 let corners = [
                     (pen, y),
-                    (pen + cell, y),
-                    (pen + cell, y + cell),
-                    (pen, y + cell),
+                    (pen + size, y),
+                    (pen + size, y + size),
+                    (pen, y + size),
                 ];
                 let corners = corners.map(|(px, py)| rotate(px, py, center, rotation));
-                self.textured_quad(texture, font.texture, corners, uv, color);
+                if let Some(texture) = set.get(glyph.texture) {
+                    self.textured_quad(&texture, glyph.texture, corners, glyph.uv, color);
+                }
+                let _ = cell;
             }
             pen += advance;
         }

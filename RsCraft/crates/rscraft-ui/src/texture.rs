@@ -9,6 +9,7 @@
 use crate::font::Font;
 use font8x8::UnicodeFonts;
 use rscraft_assets::{Cache, DEFAULT_VERSION, Jar, decode_png};
+use std::cell::{Ref, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -33,10 +34,36 @@ pub enum Source {
     Fallback,
 }
 
+/// One glyph resolved to a texture, UV rectangle and advance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glyph {
+    pub texture: TextureId,
+    pub uv: [f32; 4],
+    pub advance: f32,
+    /// Quad size in logical pixels (always the 8 px line height).
+    pub cell: f32,
+}
+
+/// Lazily loaded Unicode pages for non-ASCII text.
+pub struct UnicodeFont {
+    sizes: Vec<u8>,
+    pages: RefCell<Vec<Option<TextureId>>>,
+    jar: PathBuf,
+}
+
+impl std::fmt::Debug for UnicodeFont {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnicodeFont")
+            .field("jar", &self.jar)
+            .field("sizes", &self.sizes.len())
+            .finish()
+    }
+}
+
 /// All CPU-side textures and the font used by a [`crate::DrawList`].
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct TextureSet {
-    pub textures: Vec<Texture>,
+    textures: RefCell<Vec<Texture>>,
     pub widgets: Option<TextureId>,
     pub background: Option<TextureId>,
     pub logo: Option<TextureId>,
@@ -45,6 +72,7 @@ pub struct TextureSet {
     /// Short names such as `stone` or `iron_pickaxe` for item icons.
     pub icons: HashMap<String, TextureId>,
     pub source: Source,
+    unicode: Option<UnicodeFont>,
 }
 
 impl TextureSet {
@@ -81,7 +109,7 @@ impl TextureSet {
         let path = path.as_ref().to_path_buf();
         let mut jar = Jar::open(&path).map_err(|e| e.to_string())?;
         let mut set = Self::empty();
-        set.source = Source::Jar(path);
+        set.source = Source::Jar(path.clone());
 
         if let Some(image) = read_png(&mut jar, "assets/minecraft/textures/gui/widgets.png")? {
             set.widgets = Some(set.add("widgets", image));
@@ -108,7 +136,7 @@ impl TextureSet {
         let font = match read_png(&mut jar, "assets/minecraft/textures/font/ascii.png")? {
             Some(image) => {
                 let id = set.add("font", image);
-                let texture = &set.textures[id.0 as usize];
+                let texture = set.get(id).expect("font texture");
                 Font::from_atlas(
                     id,
                     texture.width,
@@ -123,6 +151,24 @@ impl TextureSet {
             None => set.fallback_font(),
         };
         set.font = font;
+        if let Some(bytes) = jar
+            .try_read("assets/minecraft/font/glyph_sizes.bin")
+            .map_err(|e| e.to_string())?
+        {
+            if bytes.len() == 65536 {
+                set.font = set.font.clone().with_unicode_sizes(bytes.clone());
+                set.unicode = Some(UnicodeFont {
+                    sizes: bytes,
+                    pages: RefCell::new(vec![None; 256]),
+                    jar: path.clone(),
+                });
+            } else {
+                log::warn!(
+                    "ui: glyph_sizes.bin is {} bytes, expected 65536",
+                    bytes.len()
+                );
+            }
+        }
 
         for (name, asset) in ICONS {
             let path = format!("assets/minecraft/textures/{asset}");
@@ -144,11 +190,11 @@ impl TextureSet {
 
     fn empty() -> Self {
         Self {
-            textures: vec![Texture {
+            textures: RefCell::new(vec![Texture {
                 width: 1,
                 height: 1,
                 pixels: vec![255, 255, 255, 255],
-            }],
+            }]),
             widgets: None,
             background: None,
             logo: None,
@@ -156,6 +202,7 @@ impl TextureSet {
             font: Font::placeholder(),
             icons: HashMap::new(),
             source: Source::Fallback,
+            unicode: None,
         }
     }
 
@@ -196,7 +243,7 @@ impl TextureSet {
                 rgba: pixels,
             },
         );
-        let texture = &self.textures[id.0 as usize];
+        let texture = self.get(id).expect("fallback font texture");
         Font::from_atlas(
             id,
             texture.width,
@@ -209,9 +256,10 @@ impl TextureSet {
         )
     }
 
-    fn add(&mut self, name: &str, image: rscraft_assets::Image) -> TextureId {
-        let id = TextureId(self.textures.len() as u16);
-        self.textures.push(Texture {
+    fn add(&self, name: &str, image: rscraft_assets::Image) -> TextureId {
+        let mut textures = self.textures.borrow_mut();
+        let id = TextureId(textures.len() as u16);
+        textures.push(Texture {
             width: image.width,
             height: image.height,
             pixels: image.rgba,
@@ -221,8 +269,48 @@ impl TextureSet {
     }
 
     /// Borrow a texture by id.
-    pub fn get(&self, id: TextureId) -> Option<&Texture> {
-        self.textures.get(id.0 as usize)
+    pub fn get(&self, id: TextureId) -> Option<Ref<'_, Texture>> {
+        let textures = self.textures.borrow();
+        if id.0 as usize >= textures.len() {
+            return None;
+        }
+        Some(Ref::map(textures, |textures| &textures[id.0 as usize]))
+    }
+
+    /// Resolve one character, loading its Unicode page on first use.
+    pub fn glyph(&self, ch: char) -> Option<Glyph> {
+        if (ch as u32) < 128 {
+            return Some(Glyph {
+                texture: self.font.texture,
+                uv: self.font.glyph_uv(ch)?,
+                advance: self.font.advance(ch),
+                cell: self.font.glyph_size(),
+            });
+        }
+        let uv = self.font.unicode_uv(ch)?;
+        let page = (ch as u32 / 256) as u8;
+        let texture = self.ensure_unicode_page(page)?;
+        Some(Glyph {
+            texture,
+            uv,
+            advance: self.font.advance(ch),
+            // Unicode pages are 16x16 cells at double resolution, drawn into
+            // the same 8 px line as the ASCII atlas, as 1.8 does.
+            cell: 8.0,
+        })
+    }
+
+    fn ensure_unicode_page(&self, page: u8) -> Option<TextureId> {
+        let unicode = self.unicode.as_ref()?;
+        if let Some(id) = unicode.pages.borrow()[page as usize] {
+            return Some(id);
+        }
+        let name = format!("assets/minecraft/textures/font/unicode_page_{page:02x}.png");
+        let mut jar = Jar::open(&unicode.jar).ok()?;
+        let image = read_png(&mut jar, &name).ok().flatten()?;
+        let id = self.add("unicode", image);
+        unicode.pages.borrow_mut()[page as usize] = Some(id);
+        Some(id)
     }
 
     /// An item icon by short name (`stone`, `iron_pickaxe`, ...).
@@ -275,7 +363,28 @@ mod tests {
         assert!(set.font.fallback);
         assert!(set.font.width("Hello", 1.0) > 20.0);
         assert_eq!(set.font.glyph_uv('A').map(|_| ()), Some(()));
-        assert!(set.textures.len() >= 2);
+        assert!(set.textures.borrow().len() >= 2);
+    }
+
+    #[test]
+    fn unicode_pages_cover_the_language_names() {
+        let Some(path) = TextureSet::cached_jar_path() else {
+            return;
+        };
+        let set = TextureSet::from_jar(&path).expect("client jar");
+        if !set.font.has_unicode() {
+            return;
+        }
+        for name in ["Azərbaycanca", "Català", "Čeština", "Български", "العربية"]
+        {
+            for ch in name.chars() {
+                assert!(
+                    set.font.advance(ch) > 0.0,
+                    "{ch:?} in {name} has no advance"
+                );
+                assert!(set.glyph(ch).is_some(), "{ch:?} in {name} has no glyph");
+            }
+        }
     }
 
     #[test]
@@ -294,5 +403,38 @@ mod tests {
         let uv = set.font.glyph_uv('O').expect("O");
         assert!((uv[0] - 15.0 * 8.0 / 128.0).abs() < 1e-6, "{uv:?}");
         assert!((uv[1] - 4.0 * 8.0 / 128.0).abs() < 1e-6, "{uv:?}");
+    }
+}
+
+#[cfg(test)]
+mod unicode_pixels {
+    use super::*;
+
+    #[test]
+    fn non_ascii_glyphs_have_opaque_pixels_in_their_page() {
+        let Some(path) = TextureSet::cached_jar_path() else {
+            return;
+        };
+        let set = TextureSet::from_jar(&path).expect("client jar");
+        if !set.font.has_unicode() {
+            return;
+        }
+        for ch in ['ə', 'č', 'à', 'Б'] {
+            let glyph = set.glyph(ch).expect("glyph");
+            let page = set.get(glyph.texture).expect("page");
+            let mut opaque = false;
+            for py in 0..16 {
+                for px in 0..16 {
+                    let u = (px as f32 + 0.5) / 256.0;
+                    let v = (py as f32 + 0.5) / 256.0;
+                    let x = ((glyph.uv[0] + u) * page.width as f32) as u32;
+                    let y = ((glyph.uv[1] + v) * page.height as f32) as u32;
+                    if page.pixels[((y * page.width + x) * 4 + 3) as usize] != 0 {
+                        opaque = true;
+                    }
+                }
+            }
+            assert!(opaque, "{ch:?} page cell is fully transparent");
+        }
     }
 }

@@ -151,11 +151,13 @@ pub fn draw_slider(
     } else {
         theme::TEXT
     };
-    let label = set.font.ellipsize(label, rect.w - 10.0, 1.0);
-    centered_text(list, &set.font, rect, &label, color);
+    // The knob is part of the track; the label is drawn after it, on top, so
+    // the handle never hides a glyph.
     let knob_x = rect.x + 2.0 + (value.clamp(0.0, 1.0)) * (rect.w - 8.0);
     list.rect(knob_x, rect.y + 1.0, 4.0, rect.h - 2.0, theme::BUTTON_LIGHT);
     list.rect(knob_x, rect.y + 1.0, 1.0, rect.h - 2.0, Color::WHITE);
+    let label = set.font.ellipsize(label, rect.w - 10.0, 1.0);
+    centered_text(list, &set.font, rect, &label, color);
 }
 
 /// Text centred in `rect`, with the usual 1px drop shadow.
@@ -574,6 +576,103 @@ mod tests {
     }
 }
 
+/// A scroll offset with touch inertia, shared by scrollable screens.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScrollArea {
+    pub offset: f32,
+    pub velocity: f32,
+    pub dragging: bool,
+}
+
+impl ScrollArea {
+    pub fn max(content_height: f32, viewport_height: f32) -> f32 {
+        (content_height - viewport_height).max(0.0)
+    }
+
+    pub fn clamp(&mut self, max: f32) {
+        self.offset = self.offset.clamp(0.0, max);
+        if self.offset <= 0.0 && self.velocity < 0.0 {
+            self.velocity = 0.0;
+        }
+        if self.offset >= max && self.velocity > 0.0 {
+            self.velocity = 0.0;
+        }
+    }
+
+    pub fn scroll_by(&mut self, delta: f32, max: f32) {
+        self.offset += delta;
+        self.velocity = 0.0;
+        self.clamp(max);
+    }
+
+    pub fn begin_drag(&mut self) {
+        self.dragging = true;
+        self.velocity = 0.0;
+    }
+
+    /// Finger moved `dy` logical pixels; scrolling follows the finger.
+    pub fn drag_by(&mut self, dy: f32, max: f32) {
+        self.offset -= dy;
+        self.velocity = -dy * 30.0;
+        self.clamp(max);
+    }
+
+    pub fn end_drag(&mut self) {
+        self.dragging = false;
+    }
+
+    /// Apply inertia after the finger lifts. Returns true while moving.
+    pub fn tick(&mut self, dt: f32, max: f32) -> bool {
+        if self.dragging || self.velocity == 0.0 {
+            return false;
+        }
+        self.offset += self.velocity * dt;
+        self.velocity *= 0.85f32.powf((dt * 60.0).clamp(0.0, 4.0));
+        if self.velocity.abs() < 2.0 {
+            self.velocity = 0.0;
+        }
+        self.clamp(max);
+        self.velocity != 0.0
+    }
+}
+
+/// Distinguishes a tap from a touch drag using a pixel threshold.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TapDrag {
+    start: (f32, f32),
+    last: (f32, f32),
+    moved: f32,
+    active: bool,
+}
+
+impl TapDrag {
+    pub fn down(&mut self, p: (f32, f32)) {
+        self.start = p;
+        self.last = p;
+        self.moved = 0.0;
+        self.active = true;
+    }
+
+    /// Feed a moved pointer; returns the delta since the last call.
+    pub fn moved(&mut self, p: (f32, f32)) -> (f32, f32) {
+        let delta = (p.0 - self.last.0, p.1 - self.last.1);
+        self.last = p;
+        self.moved += (delta.0 * delta.0 + delta.1 * delta.1).sqrt();
+        delta
+    }
+
+    pub fn is_drag(&self) -> bool {
+        self.active && self.moved > 8.0
+    }
+
+    /// Finish the gesture; true when it was a tap (under the threshold).
+    pub fn up(&mut self) -> bool {
+        let tap = self.active && self.moved <= 8.0;
+        self.active = false;
+        tap
+    }
+}
+
 /// One hotbar slot's contents.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ItemIcon {
@@ -613,9 +712,10 @@ impl Hotbar {
         }
     }
 
-    /// Centered at the bottom of a `w` x `h` logical screen.
+    /// Centered at the bottom of a `w` x `h` logical screen. This is 1.8's
+    /// `width / 2 - 91, height - 22`, so the strip sits flush with the bottom.
     pub fn at_bottom(w: f32, h: f32) -> Self {
-        Self::new(Rect::new((w - 182.0) * 0.5, h - 24.0, 182.0, 22.0))
+        Self::new(Rect::new((w - 182.0) * 0.5, h - 22.0, 182.0, 22.0))
     }
 
     pub fn slot_rect(&self, index: usize) -> Rect {
@@ -646,11 +746,12 @@ impl Hotbar {
                     Color::WHITE,
                 );
                 if self.selected < 9 {
+                    // 1.8 draws the 24x24 selector at the item's -1,-1.
                     let hotbar_slot = self.slot_rect(self.selected);
                     list.quad(
                         tex,
-                        hotbar_slot.x - 2.0,
-                        hotbar_slot.y - 2.0,
+                        hotbar_slot.x - 1.0,
+                        hotbar_slot.y - 1.0,
                         24.0,
                         24.0,
                         [0.0, 22.0 / th, 24.0 / tw, 46.0 / th],
@@ -681,22 +782,32 @@ impl Hotbar {
                 list.rect(slot.x, slot.y, slot.w, slot.h, theme::SLOT);
                 list.rect(slot.x, slot.y, slot.w, 1.0, theme::SLOT_BORDER);
             }
+            // Items are 16x16 at the slot's top-left; the hotbar, item and
+            // font all use the one integer GUI scale, so no item pixel is
+            // resampled at a fractional size.
             match item.texture {
                 Some(tex) => list.quad(
                     tex,
-                    slot.x + 2.0,
-                    slot.y + 2.0,
+                    slot.x,
+                    slot.y,
                     16.0,
                     16.0,
                     [0.0, 0.0, 1.0, 1.0],
                     Color::WHITE,
                 ),
-                None => list.rect(slot.x + 3.0, slot.y + 3.0, 14.0, 14.0, item.color),
+                None => list.rect(slot.x + 1.0, slot.y + 1.0, 14.0, 14.0, item.color),
             }
             if let Some(count) = item.count.filter(|c| *c > 1) {
+                // Right-aligned to the item's bottom-right corner, one pixel
+                // inside it, with the same shadow the font uses everywhere.
                 let text = count.min(999).to_string();
                 let width = set.font.width(&text, 1.0);
-                list.text(slot.right() - width - 1.0, slot.y + 9.0, &text, theme::TEXT);
+                list.text(
+                    slot.x + 16.0 - width - 1.0,
+                    slot.y + 16.0 - 8.0 - 1.0,
+                    &text,
+                    theme::TEXT,
+                );
             }
             if let Some(durability) = item.durability {
                 let width = 13.0;
@@ -706,8 +817,8 @@ impl Hotbar {
                     (255.0 * durability) as u8,
                     0,
                 );
-                list.rect(slot.x + 2.0, slot.bottom() - 4.0, width, 2.0, Color::BLACK);
-                list.rect(slot.x + 2.0, slot.bottom() - 4.0, filled, 2.0, hue);
+                list.rect(slot.x + 2.0, slot.y + 13.0, width, 2.0, Color::BLACK);
+                list.rect(slot.x + 2.0, slot.y + 13.0, filled, 2.0, hue);
             }
         }
     }
