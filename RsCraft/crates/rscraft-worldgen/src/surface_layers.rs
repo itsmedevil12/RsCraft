@@ -51,6 +51,32 @@ fn lookup(table: &[(u16, u16)], biome: u16, fallback: u16) -> u16 {
         .unwrap_or(fallback)
 }
 
+/// Draw counts, for the diagnostic that compares the stream against vanilla's.
+pub mod log {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    pub static DOUBLES: AtomicU64 = AtomicU64::new(0);
+    pub static INTS5: AtomicU64 = AtomicU64::new(0);
+    pub static INTS4: AtomicU64 = AtomicU64::new(0);
+    pub static FOUR_COLUMNS: AtomicU64 = AtomicU64::new(0);
+
+    pub fn reset() {
+        DOUBLES.store(0, Ordering::Relaxed);
+        INTS5.store(0, Ordering::Relaxed);
+        INTS4.store(0, Ordering::Relaxed);
+        FOUR_COLUMNS.store(0, Ordering::Relaxed);
+    }
+
+    pub fn snapshot() -> (u64, u64, u64, u64) {
+        (
+            DOUBLES.load(Ordering::Relaxed),
+            INTS5.load(Ordering::Relaxed),
+            INTS4.load(Ordering::Relaxed),
+            FOUR_COLUMNS.load(Ordering::Relaxed),
+        )
+    }
+}
+
 /// The chunk random, seeded exactly as `func_73154_d` does.
 pub fn chunk_random(chunk_x: i32, chunk_z: i32) -> JavaRandom {
     JavaRandom::new(i64::from(chunk_x) * 341_873_128_712 + i64::from(chunk_z) * 132_897_987_541)
@@ -75,7 +101,9 @@ fn column(
     noise: f64,
 ) {
     // Java's `(int)` cast truncates toward zero, so this is not a floor.
-    let depth = (noise / 3.0 + 3.0 + random.next_double() * 0.25) as i32;
+    let jitter = random.next_double();
+    log::DOUBLES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let depth = (noise / 3.0 + 3.0 + jitter * 0.25) as i32;
 
     let mut top: Option<u16> = Some(top_id);
     let mut filler = filler_id;
@@ -83,7 +111,9 @@ fn column(
 
     for y in (0..256i32).rev() {
         // The draw happens on every iteration, whatever the branch below does.
-        if y <= random.next_int_bound(5) {
+        let bound5 = random.next_int_bound(5);
+        log::INTS5.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if y <= bound5 {
             blocks[column_index(x, y as usize, z)] = Block::new(ID_BEDROCK, 0);
             continue;
         }
@@ -118,6 +148,8 @@ fn column(
                 k -= 1;
                 blocks[column_index(x, y as usize, z)] = Block::new(filler, 0);
                 if k == 0 && filler == ID_SAND {
+                    log::INTS4.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    log::FOUR_COLUMNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     k = random.next_int_bound(4) + (y - 63).max(0);
                     filler = ID_SANDSTONE;
                 }

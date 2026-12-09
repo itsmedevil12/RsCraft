@@ -58,6 +58,10 @@ fn main() {
     let mut matching = 0u64;
     let mut total = 0u64;
     let mut pairs: HashMap<(u16, u16), u64> = HashMap::new();
+    let mut seen: HashMap<i32, u64> = HashMap::new();
+    let mut biome_total = 0u64;
+    let mut biome_matching = 0u64;
+    let mut biome_examples: Vec<(i32, i32, usize, usize, i32, i32)> = Vec::new();
 
     let mut offset = 20usize;
     for _ in 0..count {
@@ -81,6 +85,21 @@ fn main() {
         let surface_biomes = biomes.get_ints(chunk_x * 16, chunk_z * 16, 16, 16);
         let mut biome_map = [0i32; 256];
         biome_map.copy_from_slice(&surface_biomes[..256]);
+        for biome in biome_map {
+            *seen.entry(biome).or_default() += 1;
+        }
+        // The dump carries the true 1:1 biomes, 256 bytes right after the blocks.
+        for z in 0..16usize {
+            for x in 0..16usize {
+                let truth = i32::from(bytes[block_at + 65536 * 2 + (z << 4) + x]);
+                biome_total += 1;
+                if truth == biome_map[x + z * 16] {
+                    biome_matching += 1;
+                } else if biome_examples.len() < 6 {
+                    biome_examples.push((chunk_x, chunk_z, x, z, truth, biome_map[x + z * 16]));
+                }
+            }
+        }
         replace_blocks_for_biome(
             seed,
             chunk_x,
@@ -108,6 +127,22 @@ fn main() {
         }
     }
 
+    println!(
+        "biomes matching {biome_matching} of {biome_total}; examples {biome_examples:?}"
+    );
+    let mut histogram: Vec<(i32, u64)> = seen.into_iter().collect();
+    histogram.sort_by(|a, b| b.1.cmp(&a.1));
+    println!("biomes seen (top twelve): {histogram:?}");
+    let (doubles, ints5, ints4, four_columns) = rscraft_worldgen::surface_layers::log::snapshot();
+    println!(
+        "draws: nextDouble {doubles}  nextInt(5) {ints5}  nextInt(4) {ints4} in {four_columns} columns"
+    );
+    println!(
+        "per chunk: nextDouble {:.1}  nextInt(5) {:.1}  nextInt(4) {:.3}",
+        doubles as f64 / count as f64,
+        ints5 as f64 / count as f64,
+        ints4 as f64 / count as f64
+    );
     println!(
         "blocks matching {matching} of {total} ({:.2}%)",
         100.0 * matching as f64 / total as f64
