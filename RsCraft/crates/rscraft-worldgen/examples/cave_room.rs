@@ -24,6 +24,7 @@ fn main() {
     replace_blocks_for_biome(seed, cx, cz, &mut blocks, &biome_map, i32::from(SEA_LEVEL));
     let before: u64 = blocks.iter().filter(|b| b.id() == 0).count() as u64;
     rscraft_worldgen::caves_gen::carve(seed, cx, cz, &mut blocks, &biome_map);
+    rscraft_worldgen::ravines_gen::carve(seed, cx, cz, &mut blocks);
     let after: u64 = blocks.iter().filter(|b| b.id() == 0).count() as u64;
     println!("air before {} after {} (carved {})", before, after, after - before);
     let _ = blocks;

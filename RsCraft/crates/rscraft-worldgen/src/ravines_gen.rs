@@ -126,6 +126,9 @@ impl Carve<'_> {
             *entry = scale * scale;
         }
 
+        if std::env::var_os("CAVE_DEBUG").is_some() {
+            eprintln!("RAVINEWALK seed {seed} step {step} steps {steps}");
+        }
         let mut x = start_x;
         let mut y = start_y;
         let mut z = start_z;
@@ -153,6 +156,9 @@ impl Carve<'_> {
             pitch_delta += (random.next_float() - random.next_float()) * random.next_float() * 2.0f32;
             yaw_delta += (random.next_float() - random.next_float()) * random.next_float() * 4.0f32;
 
+            if std::env::var_os("CAVE_DEBUG").is_some() && step < 3 {
+                eprintln!("RAVINESTEP {step} {x:.6} {y:.6} {z:.6} r {radius:.6} v {vertical:.6} yaw {yaw:.6} pitch {pitch:.6}");
+            }
             if random.next_int_bound(4) != 0 {
                 let dx = x - target_x;
                 let dz = z - target_z;
@@ -173,6 +179,11 @@ impl Carve<'_> {
                     let low_z = (floor(z - radius) - self.chunk_z * 16 - 1).max(0);
                     let high_z = (floor(z + radius) - self.chunk_z * 16 + 1).min(16);
 
+                    if std::env::var_os("CAVE_DEBUG").is_some() {
+                        eprintln!(
+                            "RAVINEROOM step {step} centre {x:.6} {y:.6} {z:.6} radius {radius:.6} vertical {vertical:.6} x {low_x}..{high_x} y {low_y}..{high_y} z {low_z}..{high_z}"
+                        );
+                    }
                     let mut wet = false;
                     for yy in low_x..high_x {
                         for zz in low_z..high_z {
