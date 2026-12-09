@@ -56,6 +56,31 @@ fn main() {
         }
     }
 
+    // The depth-noise shape: 5x1x5 at y = 10, scales (200, 1.0, 200).
+    for (ox, oz, label) in [(0, 0, "DEPTH_x0_z0"), (-52, -8, "DEPTH_xm52_zm8")] {
+        for octaves in [1usize, 2, 3, 4, 8, 16] {
+            let key = format!("{label}_{octaves}");
+            let want = match text.lines().find(|line| line.starts_with(&format!("{key} "))) {
+                Some(line) => field(line, "sum"),
+                None => continue,
+            };
+            let mut random = JavaRandom::new(12345);
+            let stack = Octaves::new(&mut random, octaves);
+            let mut out = vec![0.0f64; 25];
+            stack.fill(&mut out, ox, 10, oz, 5, 1, 5, 200.0, 1.0, 200.0);
+            let got: f64 = out.iter().sum();
+            total += 1;
+            let ok = (want - got).abs() < 1e-6;
+            if !ok {
+                failures += 1;
+                println!("{key:<26} {:<6} vanilla {want:>20} crate {got:>20}", "FAIL");
+                if worst.is_none() {
+                    worst = Some((key, octaves, want, got));
+                }
+            }
+        }
+    }
+
     println!();
     match worst {
         None => println!("all {total} cases match"),

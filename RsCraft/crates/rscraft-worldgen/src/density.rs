@@ -152,6 +152,29 @@ pub struct DensityField {
     pirate_out: [f64; FIELD_LEN],
     /// `field_147434_q`, the 5x33x5 field itself, laid out `[x][z][y]`.
     field: [f64; FIELD_LEN],
+    /// Intermediates for cell (0,0) of the last [`DensityField::initialize`], kept so
+    /// verification can compare one expression at a time instead of diffing the whole
+    /// field.
+    cell: CellDiagnostics,
+}
+
+/// The values [`DensityField`] computes for cell (0,0) on its way to the field.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CellDiagnostics {
+    /// `field_147433_r` weights summed over the 5x5 neighbourhood.
+    pub weight_sum: f32,
+    /// The weighted root-height sum after `(x * 4 - 1) / 8`.
+    pub base_sum: f32,
+    /// The weighted height-variation sum after `x * 0.9 + 0.1`.
+    pub variation_sum: f32,
+    /// `depthNoise / 8000` before the shaping curve.
+    pub depth: f64,
+    /// Base height after the depth term, used to place the column.
+    pub base_after: f64,
+    /// Height variation as a double, the divisor of the y distance.
+    pub variation_after: f64,
+    /// The y at which the distance term is zero.
+    pub pivot: f64,
 }
 
 impl DensityField {
@@ -178,7 +201,13 @@ impl DensityField {
             main_b_out: [0.0; FIELD_LEN],
             pirate_out: [0.0; FIELD_LEN],
             field: [0.0; FIELD_LEN],
+            cell: CellDiagnostics::default(),
         }
+    }
+
+    /// The intermediates for cell (0,0) of the last [`DensityField::initialize`].
+    pub fn cell_diagnostics(&self) -> CellDiagnostics {
+        self.cell
     }
 
     /// `func_147423_a`: fills the 5x33x5 field for a chunk.
@@ -295,6 +324,18 @@ impl DensityField {
                 height += depth * 0.2;
                 height = height * HEIGHT_STRETCH / 8.0;
                 let pivot = HEIGHT_STRETCH + height * 4.0;
+
+                if i == 0 && j == 0 {
+                    self.cell = CellDiagnostics {
+                        weight_sum,
+                        base_sum,
+                        variation_sum,
+                        depth: self.depth_noise[0] / 8000.0,
+                        base_after: height,
+                        variation_after: variation,
+                        pivot,
+                    };
+                }
 
                 for k in 0..33usize {
                     let mut distance =
