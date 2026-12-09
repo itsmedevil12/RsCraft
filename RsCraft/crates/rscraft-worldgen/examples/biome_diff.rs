@@ -50,6 +50,7 @@ fn main() {
     let mut wrong = 0usize;
     let mut wrong_chunks = 0usize;
     let mut worst = (0usize, 0, 0, 0, Vec::new());
+    let mut pairs: std::collections::BTreeMap<(u8, i32), usize> = Default::default();
 
     for _ in 0..count {
         let chunk_x = read_i32(&bytes, offset);
@@ -65,6 +66,7 @@ fn main() {
         for index in 0..256usize {
             if got[index] != i32::from(want[index]) {
                 chunk_wrong += 1;
+                *pairs.entry((want[index], got[index])).or_default() += 1;
                 if sample.len() < 4 {
                     sample.push(format!(
                         "({},{}) want {}, got {}",
@@ -94,6 +96,15 @@ fn main() {
             100.0 * wrong as f64 / cells as f64
         }
     );
+    if !pairs.is_empty() {
+        let mut ranked: Vec<_> = pairs.iter().collect();
+        ranked.sort_by(|a, b| b.1.cmp(a.1));
+        println!();
+        println!("mismatch classes (vanilla -> this crate):");
+        for ((want, got), count) in ranked.iter().take(10) {
+            println!("  {want:3} -> {got:3}   {count:6} cells");
+        }
+    }
     if wrong_chunks > 0 {
         println!(
             "worst chunk ({}, {}): {} of 256 cells; first differences: {}",

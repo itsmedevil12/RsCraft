@@ -81,12 +81,12 @@ fn land_to(upto: usize) -> Box<dyn LayerSource> {
 /// world seed of zero. Building the branch and then seeding it would seed the whole
 /// thing, which is the mistake this function exists to avoid.
 fn river_for_hills(seed: i64) -> Box<dyn LayerSource> {
-    let mut land = land_to(18);
-    land.init_world_seed(seed);
-    let mut river: Box<dyn LayerSource> = Box::new(RiverInit::new(100, land));
+    // Vanilla shares one RiverInit between this branch and the mask branch, and the
+    // mask path seeds it. So the RiverInit is seeded and the zooms above it are not.
+    let mut river: Box<dyn LayerSource> = Box::new(RiverInit::new(100, land_to(18)));
+    river.init_world_seed(seed);
     river = Box::new(Zoom::new(1000, river));
-    river = Box::new(Zoom::new(1001, river));
-    river
+    Box::new(Zoom::new(1001, river))
 }
 
 fn river_init() -> Box<dyn LayerSource> {
@@ -151,7 +151,7 @@ fn build(stage: usize) -> Box<dyn LayerSource> {
         1..=18 => land_to(stage),
         19 => land_to(18),
         20 => river_init(),
-        21 => zoom_n(river_init(), 2),
+        21 => river_for_hills(12345),
         22 => biome_layer(),
         23 => biome_zoomed(),
         24 => biome_edge(),
@@ -264,7 +264,12 @@ fn main() {
             // reference dump reflects that, so this must too. The mask branch used by
             // RiverMix (stages 32-35) is seeded, because GenLayerRiverMix overrides
             // func_75905_a to seed both of its parents.
-            layer.init_world_seed(12345);
+            // Stage 21 is the Hills river branch, which vanilla never seeds from the
+            // top: river_for_hills seeds its RiverInit itself and leaves the zooms
+            // at world seed 0.
+            if stage != 21 {
+                layer.init_world_seed(12345);
+            }
             let got = layer.get_ints(x, z, 16, 16);
             let diff = want.iter().zip(&got).filter(|(a, b)| a != b).count();
             total += want.len();

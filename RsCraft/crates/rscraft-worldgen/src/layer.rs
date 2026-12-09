@@ -1273,12 +1273,11 @@ impl LayerSource for Hills {
     fn init_world_seed(&mut self, seed: i64) {
         self.layer.init_world_seed(seed);
         self.biome.init_world_seed(seed);
-        // Keep this seeding. Vanilla's func_75905_a reaches only the first parent,
-        // so a strict reading says this branch is never seeded, but the measurement
-        // disagrees: seeding it gives 7.18% of reference cells wrong and leaving it
-        // unseeded gives 22.87%. The empirical answer wins until the seeding path is
-        // understood well enough to explain the difference.
-        self.river.init_world_seed(seed);
+        // Deliberately NOT seeded. Vanilla shares one `RiverInit` between this
+        // branch and the river-mask branch, and the mask path seeds it, so the
+        // RiverInit under these zooms is seeded while the zooms themselves are not.
+        // The builder seeds that RiverInit explicitly; seeding here would instead
+        // give the zooms a world seed and change every mutation decision.
     }
 
     fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
@@ -1718,17 +1717,22 @@ pub fn overworld(seed: i64) -> Box<dyn LayerSource> {
     land = Box::new(AddMushroomIsland::new(5, land));
     land = Box::new(DeepOcean::new(4, land));
     // `GenLayerZoom.func_75915_a(1000, V1, 0)` applies no zooms, so the identity.
-    let mut land = land;
+    let land = land;
 
-    // The river field is seeded from the land chain, not from the biome chain, and
-    // runs at a different resolution: two zooms feed Hills, then four more bring it
-    // to 1:64 to match the biome branch, and only then does `River` threshold it.
-    let mut river_init: Box<dyn LayerSource> = Box::new(RiverInit::new(100, layer_land_copy()));
-    river_init = Box::new(Zoom::new(1000, river_init));
-    river_init = Box::new(Zoom::new(1001, river_init));
-    let mut river_mask: Box<dyn LayerSource> = Box::new(RiverInit::new(100, layer_land_copy()));
-    river_mask = Box::new(Zoom::new(1000, river_mask));
-    river_mask = Box::new(Zoom::new(1001, river_mask));
+    // Vanilla builds ONE RiverInit over the land chain and shares it between the
+    // branch that feeds Hills and the branch that feeds River. The mask path seeds
+    // it through RiverMix, so the shared RiverInit ends up seeded while Hills' own
+    // zooms above it never are. Both halves of that matter: seeding neither gives
+    // 22.9% of reference cells wrong, seeding both gives 7.2%, and this arrangement
+    // is what the real object graph does.
+    let mut hills_river: Box<dyn LayerSource> = Box::new(RiverInit::new(100, layer_land_copy()));
+    hills_river.init_world_seed(seed);
+    hills_river = Box::new(Zoom::new(1000, hills_river));
+    let hills_river: Box<dyn LayerSource> = Box::new(Zoom::new(1001, hills_river));
+
+    let mut mask: Box<dyn LayerSource> = Box::new(RiverInit::new(100, layer_land_copy()));
+    mask = Box::new(Zoom::new(1000, mask));
+    mask = Box::new(Zoom::new(1001, mask));
 
     // `GenLayerBiome`'s parent is the land layer itself. Putting `RiverInit` in
     // front of it (as an earlier draft did) still matches a hand-built Java chain
@@ -1737,7 +1741,7 @@ pub fn overworld(seed: i64) -> Box<dyn LayerSource> {
     biome = Box::new(Zoom::new(1000, biome));
     biome = Box::new(Zoom::new(1001, biome));
     biome = Box::new(BiomeEdge::new(1000, biome));
-    biome = Box::new(Hills::new(1000, biome, river_init));
+    biome = Box::new(Hills::new(1000, biome, hills_river));
     biome = Box::new(RareBiome::new(1001, biome));
     biome = Box::new(Zoom::new(1000, biome));
     biome = Box::new(AddIsland::new(3, biome));
@@ -1747,7 +1751,6 @@ pub fn overworld(seed: i64) -> Box<dyn LayerSource> {
     biome = Box::new(Zoom::new(1003, biome));
     let biome: Box<dyn LayerSource> = Box::new(Smooth::new(1000, biome));
 
-    let mut mask = river_mask;
     mask = Box::new(Zoom::new(1000, mask));
     mask = Box::new(Zoom::new(1001, mask));
     mask = Box::new(Zoom::new(1002, mask));
