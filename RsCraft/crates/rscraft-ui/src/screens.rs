@@ -1525,7 +1525,7 @@ fn inventory_slot(
         );
     }
     if let Some(stack) = stack {
-        crate::widgets::draw_stack(&mut ctx.list, ctx.set, rect, stack.item(), stack.count());
+        crate::widgets::draw_stack(&mut ctx.list, ctx.set, rect, stack);
     }
     ctx.hits.push(Hit {
         id: id.to_owned(),
@@ -1693,9 +1693,8 @@ fn creative_inventory(ctx: &mut Ctx<'_>) {
     );
     ctx.container_panel(panel);
 
-    let tab = crate::content::TABS
-        .get(ctx.state.creative_tab)
-        .unwrap_or(&crate::content::TABS[0]);
+    let tab_index = ctx.state.creative_tab.min(crate::content::TABS.len() - 1);
+    let tab = &crate::content::TABS[tab_index];
     ctx.text(
         panel.x + 8.0,
         panel.y + 7.0,
@@ -1703,8 +1702,7 @@ fn creative_inventory(ctx: &mut Ctx<'_>) {
         Color::rgb(0x40, 0x40, 0x40),
     );
 
-    // Tabs: five in the top row, five in the bottom, plus the two special
-    // tabs from the reference (search and saved hotbars) after the gap.
+    // Five tabs in the top row, five in the bottom, all data-driven.
     for index in 0..crate::content::TABS.len() {
         let column = index % 5;
         let bottom = index >= 5;
@@ -1715,11 +1713,12 @@ fn creative_inventory(ctx: &mut Ctx<'_>) {
             panel.y - 28.0
         };
         let rect = Rect::new(x, y, 28.0, 28.0);
-        let selected = ctx.state.creative_tab == index;
+        let selected = tab_index == index;
         creative_tab_sprite(ctx, rect, selected, bottom);
-        if let Some(icon) = ctx.set.item_icon(crate::content::TABS[index].icon) {
+        let icon = crate::content::tab_icon(index);
+        if let Some(texture) = ctx.set.item_icon(icon.item, icon.damage, false) {
             ctx.list.quad(
-                icon,
+                texture,
                 x + 6.0,
                 y + if bottom { 10.0 } else { 6.0 },
                 16.0,
@@ -1734,53 +1733,13 @@ fn creative_inventory(ctx: &mut Ctx<'_>) {
             enabled: true,
         });
     }
-    for (index, id) in ["search", "saved_hotbars"].iter().enumerate() {
-        let bottom = index == 1;
-        let x = panel.x + 168.0;
-        let y = if bottom {
-            panel.y + 132.0
-        } else {
-            panel.y - 28.0
-        };
-        let rect = Rect::new(x, y, 28.0, 28.0);
-        creative_tab_sprite(ctx, rect, false, bottom);
-        if bottom {
-            if let Some(icon) = ctx.set.item_icon(rscraft_items::item::ItemId::CHEST) {
-                ctx.list.quad(
-                    icon,
-                    x + 6.0,
-                    y + 10.0,
-                    16.0,
-                    16.0,
-                    [0.0, 0.0, 1.0, 1.0],
-                    Color::WHITE,
-                );
-            }
-        } else {
-            // No magnifier sprite exists in the jar; a centred question mark
-            // marks the search tab without embedding artwork.
-            let width = ctx.set.font.width("?", 1.0);
-            ctx.list
-                .text(x + (28.0 - width) * 0.5, y + 10.0, "?", Color::WHITE);
-        }
-        ctx.hits.push(Hit {
-            id: (*id).to_owned(),
-            rect,
-            enabled: true,
-        });
-    }
 
-    // 9x5 grid, scrolled a row at a time.
-    let rows = crate::content::TABS[ctx.state.creative_tab]
-        .items
-        .len()
-        .div_ceil(9)
-        .max(1);
+    let items = crate::content::tab_items(tab_index);
+    let rows = items.len().div_ceil(9).max(1);
     let viewport = 90.0;
     let max = ((rows as f32 - 5.0) * 18.0).max(0.0);
     let scroll = ctx.state.scroll("creative").clamp(0.0, max);
     let grid = Rect::new(panel.x + 9.0, panel.y + 18.0, 162.0, viewport);
-    // Every visible slot is drawn, even when the tab has fewer items than fit.
     for row in 0..5 {
         for col in 0..9 {
             let rect = Rect::new(
@@ -1795,9 +1754,9 @@ fn creative_inventory(ctx: &mut Ctx<'_>) {
     for row in 0..rows {
         for col in 0..9 {
             let index = row * 9 + col;
-            if index >= tab.items.len() {
+            let Some(entry) = items.get(index) else {
                 continue;
-            }
+            };
             let rect = Rect::new(
                 grid.x + col as f32 * 18.0,
                 grid.y + row as f32 * 18.0 - scroll,
@@ -1817,7 +1776,7 @@ fn creative_inventory(ctx: &mut Ctx<'_>) {
                     Color::rgba(255, 255, 255, 80),
                 );
             }
-            crate::widgets::draw_stack(&mut ctx.list, ctx.set, rect, tab.items[index], 1);
+            crate::widgets::draw_stack(&mut ctx.list, ctx.set, rect, entry.stack(1));
             let clipped = Rect::new(
                 rect.x,
                 rect.y.max(grid.y),
@@ -1861,7 +1820,7 @@ fn creative_inventory(ctx: &mut Ctx<'_>) {
         );
         crate::widgets::draw_slot(&mut ctx.list, ctx.set, rect, false);
         if let Some(stack) = ctx.state.inventory.get(col) {
-            crate::widgets::draw_stack(&mut ctx.list, ctx.set, rect, stack.item(), stack.count());
+            crate::widgets::draw_stack(&mut ctx.list, ctx.set, rect, stack);
         }
         ctx.hits.push(Hit {
             id: format!("creative_hotbar_{col}"),

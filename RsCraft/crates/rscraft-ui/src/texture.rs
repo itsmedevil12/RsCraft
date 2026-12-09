@@ -70,7 +70,6 @@ pub struct TextureSet {
     pub panorama: Option<TextureId>,
     pub font: Font,
     /// Short names such as `stone` or `iron_pickaxe` for item icons.
-    pub icons: HashMap<String, TextureId>,
     pub source: Source,
     unicode: Option<UnicodeFont>,
     /// `gui/container/inventory.png` (176x166 panel and slot art).
@@ -80,7 +79,6 @@ pub struct TextureSet {
     /// `gui/container/creative_inventory/tabs.png`.
     pub tabs: Option<TextureId>,
     block_icons: RefCell<HashMap<String, Option<TextureId>>>,
-    flat_icons: RefCell<HashMap<String, Option<TextureId>>>,
 }
 
 impl TextureSet {
@@ -198,13 +196,6 @@ impl TextureSet {
             }
         }
 
-        for (name, asset) in ICONS {
-            let path = format!("assets/minecraft/textures/{asset}");
-            if let Some(image) = read_png(&mut jar, &path)? {
-                let id = set.add(name, image);
-                set.icons.insert((*name).to_owned(), id);
-            }
-        }
         Ok(set)
     }
 
@@ -228,14 +219,12 @@ impl TextureSet {
             logo: None,
             panorama: None,
             font: Font::placeholder(),
-            icons: HashMap::new(),
             source: Source::Fallback,
             unicode: None,
             inventory: None,
             hud_icons: None,
             tabs: None,
             block_icons: RefCell::new(HashMap::new()),
-            flat_icons: RefCell::new(HashMap::new()),
         }
     }
 
@@ -342,38 +331,75 @@ impl TextureSet {
         jar.try_read(path).ok().flatten()
     }
 
-    /// Icon for any item: a baked isometric block or a flat sprite.
-    pub fn item_icon(&self, item: rscraft_items::item::ItemId) -> Option<TextureId> {
-        if let Some(model) = crate::content::block_model(item) {
-            return self.block_icon(model);
-        }
-        let name = rscraft_items::name(item);
-        let path = crate::content::sprite_path(item)?;
-        self.flat_icon(name, &path)
-    }
-
-    /// Bake and cache a block model icon. Called once per model.
-    pub fn block_icon(&self, model: &str) -> Option<TextureId> {
-        if let Some(cached) = self.block_icons.borrow().get(model) {
+    /// Icon for any item/damage pair, built from `rscraft_items::icon()`.
+    ///
+    /// `BlockCube` becomes an isometric cube, `Flat` a layered/tinted sprite
+    /// and `BlockModel` the model's own cuboids. Icons are cached by
+    /// `(item, damage, glint)` and never rebuilt per frame.
+    pub fn item_icon(
+        &self,
+        item: rscraft_items::item::ItemId,
+        damage: u16,
+        glint: bool,
+    ) -> Option<TextureId> {
+        let key = format!("{}:{damage}:{}", item.get(), u8::from(glint));
+        if let Some(cached) = self.block_icons.borrow().get(&key) {
             return *cached;
         }
-        let id = crate::icons3d::bake_block_icon(self, model).map(|image| self.add(model, image));
-        self.block_icons.borrow_mut().insert(model.to_owned(), id);
-        id
+        let icon = rscraft_items::icon(item, damage).or_else(|| rscraft_items::first_icon(item))?;
+        let mut image = match icon.spec {
+            rscraft_items::icons::IconSpec::BlockCube {
+                top,
+                side,
+                front,
+                tints,
+            } => crate::icons3d::bake_cube_icon(self, top, side, front, tints)?,
+            rscraft_items::icons::IconSpec::Flat { layers } => {
+                crate::icons3d::bake_flat_icon(self, layers, false)?
+            }
+            rscraft_items::icons::IconSpec::BlockModel { model, flat, tint } => {
+                let mut image = crate::icons3d::bake_model_icon(self, model);
+                if image.is_none() {
+                    // `builtin/entity` models have no cuboids. Use the real
+                    // entity texture (chest, skull face, banner cloth).
+                    if model.ends_with("chest") {
+                        image = crate::icons3d::bake_flat_region(
+                            self,
+                            "entity/chest/normal",
+                            [0, 0, 64, 64],
+                            tint,
+                        );
+                    } else if let Some((texture, region)) = crate::icons3d::entity_fallback(model) {
+                        image = crate::icons3d::bake_flat_region(self, texture, region, tint);
+                    }
+                }
+                let mut image = image?;
+                if flat {
+                    // A flat block model still uses its sprite orientation.
+                    return self.cache_named(key, image);
+                }
+                if glint {
+                    crate::icons3d::add_glint(self, &mut image);
+                }
+                return self.cache_named(key, image);
+            }
+        };
+        if glint {
+            crate::icons3d::add_glint(self, &mut image);
+        }
+        self.cache_named(key, image)
     }
 
-    /// Load and cache a flat item/block sprite.
-    pub fn flat_icon(&self, name: &str, path: &str) -> Option<TextureId> {
-        if let Some(cached) = self.flat_icons.borrow().get(path) {
-            return *cached;
-        }
-        let id = self
-            .read_jar_bytes(&format!("assets/minecraft/textures/{path}"))
-            .and_then(|bytes| {
-                let image = decode_png(&bytes).ok()?.first_frame();
-                Some(self.add(name, image))
-            });
-        self.flat_icons.borrow_mut().insert(path.to_owned(), id);
+    /// Icon for a stack: metadata is the icon damage value.
+    pub fn stack_icon(&self, stack: rscraft_items::stack::ItemStack) -> Option<TextureId> {
+        let glint =
+            rscraft_items::icon(stack.item(), stack.damage()).is_some_and(|icon| icon.glint);
+        self.item_icon(stack.item(), stack.damage(), glint)
+    }
+
+    fn cache_named(&self, key: String, image: rscraft_assets::Image) -> Option<TextureId> {
+        let id = Some(self.add(&key, image));
+        self.block_icons.borrow_mut().insert(key, id);
         id
     }
 
@@ -390,11 +416,6 @@ impl TextureSet {
         Some(id)
     }
 
-    /// An item icon by short name (`stone`, `iron_pickaxe`, ...).
-    pub fn icon(&self, name: &str) -> Option<TextureId> {
-        self.icons.get(name).copied()
-    }
-
     /// True when the jar assets are available (buttons use the real sprites).
     pub fn has_gui(&self) -> bool {
         self.widgets.is_some()
@@ -409,24 +430,6 @@ fn read_png(jar: &mut Jar, path: &str) -> Result<Option<rscraft_assets::Image>, 
         decode_png(&bytes).map_err(|e| e.to_string())?.first_frame(),
     ))
 }
-
-/// Short name -> asset path, for the hotbar and world list icons.
-const ICONS: &[(&str, &str)] = &[
-    ("iron_pickaxe", "items/iron_pickaxe.png"),
-    ("iron_axe", "items/iron_axe.png"),
-    ("iron_shovel", "items/iron_shovel.png"),
-    ("stick", "items/stick.png"),
-    ("iron_ingot", "items/iron_ingot.png"),
-    ("coal", "items/coal.png"),
-    ("stone", "blocks/stone.png"),
-    ("dirt", "blocks/dirt.png"),
-    ("grass_side", "blocks/grass_side.png"),
-    ("planks_oak", "blocks/planks_oak.png"),
-    ("log_oak", "blocks/log_oak.png"),
-    ("cobblestone", "blocks/cobblestone.png"),
-    ("stone_slab_side", "blocks/stone_slab_side.png"),
-    ("stone_slab_top", "blocks/stone_slab_top.png"),
-];
 
 #[cfg(test)]
 mod tests {
@@ -472,7 +475,10 @@ mod tests {
         let set = TextureSet::from_jar(&path).expect("read the client jar");
         assert!(set.has_gui(), "widgets.png should be present");
         assert!(!set.font.fallback, "ascii.png should be present");
-        assert!(set.icon("stone").is_some());
+        assert!(
+            set.item_icon(rscraft_items::item::ItemId::STONE, 0, false)
+                .is_some()
+        );
         assert!(set.logo.is_some());
         assert!(set.font.width("Hello", 1.0) > 20.0);
         // 1.8.9 stores ASCII at its raw code point: `O` is cell 79 = col 15,

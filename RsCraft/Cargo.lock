@@ -1687,6 +1687,9 @@ dependencies = [
 [[package]]
 name = "rscraft-items"
 version = "0.1.0"
+dependencies = [
+ "rscraft-assets",
+]
 
 [[package]]
 name = "rscraft-light"

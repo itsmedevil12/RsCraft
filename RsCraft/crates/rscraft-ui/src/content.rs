@@ -1,217 +1,292 @@
-//! Data-driven creative tabs and item lists.
+//! Data-driven creative tabs and item metadata.
 //!
-//! Every entry is an id that exists in today's `rscraft-items`; adding a tab or
-//! an item needs no screen code. Block ids render as isometric icons, item ids
-//! as 2D sprites.
+//! Tabs and entries come from `rscraft-items`' generated icon table, which is
+//! the full 1.8.9 item/subtype list. Nothing here guesses a texture: every
+//! visual decision is made by `rscraft_items::icon()`.
 
-use rscraft_items::block::block;
-use rscraft_items::item::{ItemId, item};
+use rscraft_items::data::{block_entry, item_entry};
+use rscraft_items::icons::IconSpec;
+use rscraft_items::item::{ItemId, ToolKind};
+use rscraft_items::stack::ItemStack;
+use std::sync::OnceLock;
 
-/// A creative tab. `items` is what the grid shows; empty tabs are still drawn
-/// and clickable so later tables can fill them.
+/// One creative entry: an item and its metadata value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub item: ItemId,
+    pub damage: u16,
+}
+
+impl Entry {
+    pub fn stack(self, count: u8) -> ItemStack {
+        ItemStack::with_meta(self.item, count, self.damage)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabKind {
+    Building,
+    Decoration,
+    Redstone,
+    Transportation,
+    Miscellaneous,
+    Food,
+    Tools,
+    Combat,
+    Brewing,
+    Materials,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct CreativeTab {
     pub title: &'static str,
-    /// Item used for the 16x16 tab icon.
-    pub icon: ItemId,
-    pub items: &'static [ItemId],
+    pub kind: TabKind,
 }
 
-const BUILDING: &[ItemId] = &[
-    ItemId::STONE,
-    ItemId::GRASS,
-    ItemId::DIRT,
-    ItemId::COBBLESTONE,
-    ItemId::PLANKS,
-    ItemId::SAND,
-    ItemId::GRAVEL,
-    ItemId::LOG,
-    ItemId::LEAVES,
-    ItemId::GLASS,
-    ItemId::IRON_BLOCK,
-    ItemId::SLAB,
-    ItemId::BRICKS,
-    ItemId::STAIRS,
-    ItemId::OBSIDIAN,
-    ItemId::DIAMOND_ORE,
-    ItemId::FURNACE,
-    ItemId::BOOKSHELF,
-    ItemId::CRAFTING_TABLE,
-    ItemId::CHEST,
-    ItemId::COAL_ORE,
-    ItemId::IRON_ORE,
-    ItemId::BEDROCK,
-];
-
-const DECORATION: &[ItemId] = &[
-    ItemId::SAPLING,
-    ItemId::TORCH,
-    ItemId::LEAVES,
-    ItemId::GLASS,
-    ItemId::CHEST,
-];
-
-const FOOD: &[ItemId] = &[ItemId::APPLE, ItemId::BREAD, ItemId::WHEAT];
-
-const TOOLS: &[ItemId] = &[
-    ItemId::WOOD_PICKAXE,
-    ItemId::STONE_PICKAXE,
-    ItemId::IRON_PICKAXE,
-    ItemId::DIAMOND_PICKAXE,
-    ItemId::IRON_SHOVEL,
-    ItemId::IRON_AXE,
-    ItemId::FLINT_AND_STEEL,
-];
-
-const COMBAT: &[ItemId] = &[
-    ItemId::WOOD_SWORD,
-    ItemId::IRON_SWORD,
-    ItemId::DIAMOND_SWORD,
-    ItemId::LEATHER_HELMET,
-    ItemId::LEATHER_CHESTPLATE,
-    ItemId::DIAMOND_CHESTPLATE,
-];
-
-const MATERIALS: &[ItemId] = &[
-    ItemId::STICK,
-    ItemId::COAL,
-    ItemId::IRON_INGOT,
-    ItemId::DIAMOND,
-    ItemId::FLINT,
-    ItemId::BRICK,
-    ItemId::PAPER,
-    ItemId::BOOK,
-    ItemId::LEATHER,
-];
-
-const MISCELLANEOUS: &[ItemId] = &[
-    ItemId::COAL,
-    ItemId::IRON_INGOT,
-    ItemId::DIAMOND,
-    ItemId::FLINT,
-    ItemId::BRICK,
-    ItemId::PAPER,
-    ItemId::BOOK,
-    ItemId::LEATHER,
-];
-
-/// 1.8's first-row tabs, then second-row tabs. The last slot of each row is
-/// the wide search / saved-hotbar tab in the reference.
+/// 1.8's tab order: five per row, no guessed search/saved tabs.
 pub static TABS: &[CreativeTab] = &[
     CreativeTab {
         title: "Building Blocks",
-        icon: ItemId::GRASS,
-        items: BUILDING,
+        kind: TabKind::Building,
     },
     CreativeTab {
         title: "Decoration Blocks",
-        icon: ItemId::SAPLING,
-        items: DECORATION,
+        kind: TabKind::Decoration,
     },
     CreativeTab {
         title: "Redstone",
-        icon: ItemId::TORCH,
-        items: &[],
+        kind: TabKind::Redstone,
     },
     CreativeTab {
         title: "Transportation",
-        icon: ItemId::CHEST,
-        items: &[],
+        kind: TabKind::Transportation,
     },
     CreativeTab {
         title: "Miscellaneous",
-        icon: ItemId::COAL,
-        items: MISCELLANEOUS,
+        kind: TabKind::Miscellaneous,
     },
     CreativeTab {
         title: "Food",
-        icon: ItemId::APPLE,
-        items: FOOD,
+        kind: TabKind::Food,
     },
     CreativeTab {
         title: "Tools",
-        icon: ItemId::IRON_PICKAXE,
-        items: TOOLS,
+        kind: TabKind::Tools,
     },
     CreativeTab {
         title: "Combat",
-        icon: ItemId::IRON_SWORD,
-        items: COMBAT,
+        kind: TabKind::Combat,
     },
     CreativeTab {
         title: "Brewing",
-        icon: ItemId::GLASS,
-        items: &[],
+        kind: TabKind::Brewing,
     },
     CreativeTab {
         title: "Materials",
-        icon: ItemId::IRON_INGOT,
-        items: MATERIALS,
+        kind: TabKind::Materials,
     },
 ];
 
-/// Model file (under `models/block/`) for a block item, or `None` when the
-/// item is a flat sprite (sapling, torch, …).
-pub fn block_model(item: ItemId) -> Option<&'static str> {
-    Some(match item {
-        ItemId::STONE => "stone",
-        ItemId::GRASS => "grass_normal",
-        ItemId::DIRT => "dirt",
-        ItemId::COBBLESTONE => "cobblestone",
-        ItemId::PLANKS => "oak_planks",
-        ItemId::BEDROCK => "bedrock",
-        ItemId::SAND => "sand",
-        ItemId::GRAVEL => "gravel",
-        ItemId::IRON_ORE => "iron_ore",
-        ItemId::COAL_ORE => "coal_ore",
-        ItemId::LOG => "oak_log",
-        ItemId::LEAVES => "oak_leaves",
-        ItemId::GLASS => "glass",
-        ItemId::IRON_BLOCK => "iron_block",
-        ItemId::SLAB => "half_slab_stone",
-        ItemId::BRICKS => "brick",
-        ItemId::STAIRS => "oak_stairs",
-        ItemId::OBSIDIAN => "obsidian",
-        ItemId::DIAMOND_ORE => "diamond_ore",
-        ItemId::FURNACE => "furnace",
-        ItemId::BOOKSHELF => "bookshelf",
-        ItemId::CRAFTING_TABLE => "crafting_table",
-        _ => return None,
+fn name_has(name: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| name.contains(needle))
+}
+
+fn classification(entry: rscraft_items::IconEntry) -> TabKind {
+    let id = entry.item;
+    let idesc = item_entry(id);
+    let block = block_entry(id.get());
+    let name = idesc.map_or("", |item| item.name);
+    let is_block = block.is_some();
+
+    if block.is_some_and(|block| block.full_cube) {
+        return TabKind::Building;
+    }
+    if rscraft_items::food(id).is_some() {
+        return TabKind::Food;
+    }
+    if name_has(name, &["rail", "minecart", "boat"]) {
+        return TabKind::Transportation;
+    }
+    if name_has(
+        name,
+        &[
+            "redstone",
+            "repeater",
+            "comparator",
+            "piston",
+            "dispenser",
+            "dropper",
+            "hopper",
+            "lever",
+            "button",
+            "pressure_plate",
+            "daylight",
+            "observer",
+            "tripwire",
+            "command_block",
+            "torch",
+        ],
+    ) {
+        return TabKind::Redstone;
+    }
+    if idesc.is_some_and(|item| item.armor.is_some()) || name.contains("sword") || name == "bow" {
+        return TabKind::Combat;
+    }
+    if let Some(tool) = idesc.and_then(|item| item.tool) {
+        if tool.kind == ToolKind::Sword {
+            return TabKind::Combat;
+        }
+        return TabKind::Tools;
+    }
+    if name_has(name, &["potion", "glass_bottle", "brewing"]) {
+        return TabKind::Brewing;
+    }
+    if is_block {
+        if name_has(name, &["sapling", "flower", "torch", "leaves", "carpet"]) {
+            return TabKind::Decoration;
+        }
+        return TabKind::Miscellaneous;
+    }
+    if name_has(
+        name,
+        &[
+            "ingot",
+            "nugget",
+            "gem",
+            "diamond",
+            "emerald",
+            "coal",
+            "stick",
+            "string",
+            "flint",
+            "brick",
+            "clay",
+            "paper",
+            "book",
+            "leather",
+            "feather",
+            "bone",
+            "gunpowder",
+            "dye",
+            "wheat",
+            "seed",
+            "sugar",
+            "egg",
+            "slime",
+            "blaze",
+            "ender",
+            "ghast",
+            "magma",
+        ],
+    ) {
+        return TabKind::Materials;
+    }
+    TabKind::Miscellaneous
+}
+
+fn build_tabs() -> Vec<Vec<Entry>> {
+    let mut tabs = vec![Vec::new(); TABS.len()];
+    for tab in rscraft_items::icons() {
+        let kind = classification(*tab);
+        let Some(index) = TABS.iter().position(|candidate| candidate.kind == kind) else {
+            continue;
+        };
+        // Subtypes (planks, wool, potions, …) each have their own icon row.
+        tabs[index].push(Entry {
+            item: tab.item,
+            damage: tab.damage,
+        });
+    }
+    tabs
+}
+
+/// The full cached item list for every tab.
+pub fn tab_items(index: usize) -> &'static [Entry] {
+    static CACHE: OnceLock<Vec<Vec<Entry>>> = OnceLock::new();
+    let tabs = CACHE.get_or_init(build_tabs);
+    tabs.get(index).map_or(&[], Vec::as_slice)
+}
+
+/// The first entry of a tab, used for its tab icon.
+pub fn tab_icon(index: usize) -> Entry {
+    tab_items(index).first().copied().unwrap_or(Entry {
+        item: ItemId::STONE,
+        damage: 0,
     })
 }
 
-/// Flat sprite path (under `textures/`) for an item, falling back to blocks.
-pub fn sprite_path(stack: ItemId) -> Option<String> {
-    let name = rscraft_items::name(stack);
-    let candidates = [format!("items/{name}.png"), format!("blocks/{name}.png")];
-    if block(stack).is_some() {
-        let block_name = match stack {
-            ItemId::PLANKS => "planks_oak",
-            ItemId::LOG => "log_oak",
-            ItemId::LEAVES => "leaves_oak",
-            ItemId::SLAB => "stone_slab_top",
-            ItemId::STAIRS => "planks_oak",
-            ItemId::SAPLING => "sapling_oak",
-            ItemId::TORCH => "torch_on",
-            ItemId::CHEST => "planks_oak",
-            _ => name,
-        };
-        return Some(format!("blocks/{block_name}.png"));
+impl Entry {
+    /// An unconditional icon lookup, used by tests and the tab strip.
+    pub fn icon(self) -> Option<&'static rscraft_items::Icon> {
+        rscraft_items::icon(self.item, self.damage)
     }
-    for candidate in candidates {
-        if candidate.starts_with("items/") {
-            return Some(candidate);
+
+    pub fn is_block_cube(self) -> bool {
+        self.icon()
+            .is_some_and(|icon| matches!(icon.spec, IconSpec::BlockCube { .. }))
+    }
+}
+
+/// The real 1.8.9 display name for an item stack. Metadata variants use the
+/// language table's wood/slab/colour names.
+pub fn display_name_stack(stack: ItemStack) -> String {
+    let id = stack.item();
+    let damage = stack.damage();
+    let wood = |suffix: &str| {
+        const VARIANTS: [&str; 6] = ["Oak", "Spruce", "Birch", "Jungle", "Acacia", "Dark Oak"];
+        let index = (damage as usize).min(VARIANTS.len() - 1);
+        format!("{} {suffix}", VARIANTS[index])
+    };
+    match id {
+        ItemId::PLANKS => wood("Wood Planks"),
+        ItemId::LOG => wood("Wood"),
+        ItemId::LEAVES => wood("Leaves"),
+        ItemId::SLAB if damage < 8 => {
+            const VARIANTS: [&str; 8] = [
+                "Stone",
+                "Sandstone",
+                "Petrified Oak",
+                "Cobblestone",
+                "Brick",
+                "Stone Brick",
+                "Nether Brick",
+                "Quartz",
+            ];
+            format!("{} Slab", VARIANTS[damage as usize])
+        }
+        _ => display_name(id),
+    }
+}
+
+/// Damage-0 display name from the generated data tables, or a title-cased
+/// slug for ids the tables do not cover.
+pub fn display_name(id: ItemId) -> String {
+    if let Some(item) = item_entry(id) {
+        return item.display.to_owned();
+    }
+    if let Some(block) = block_entry(id.get()) {
+        return block.display.to_owned();
+    }
+    let mut out = String::new();
+    for (index, word) in rscraft_items::name(id).split('_').enumerate() {
+        if index > 0 {
+            out.push(' ');
+        }
+        let mut chars = word.chars();
+        if let Some(first) = chars.next() {
+            out.extend(first.to_uppercase());
+            out.extend(chars);
         }
     }
-    item(stack).map(|_| format!("items/{name}.png"))
+    out
 }
 
 /// A small sample survival inventory, using only items the crate defines.
 pub fn sample_inventory() -> rscraft_items::inventory::Inventory {
-    use rscraft_items::stack::ItemStack;
     let mut inv = rscraft_items::inventory::Inventory::new();
+    // Birch planks (metadata 1) so the HUD spells out the real variant name.
     inv.select(8);
-    inv.set(8, Some(ItemStack::new(ItemId::PLANKS, 12)));
+    inv.set(8, Some(ItemStack::with_meta(ItemId::PLANKS, 12, 2)));
     inv.set(0, Some(ItemStack::new(ItemId::IRON_PICKAXE, 1)));
     inv.set(1, Some(ItemStack::new(ItemId::IRON_SWORD, 1)));
     inv.set(2, Some(ItemStack::new(ItemId::BREAD, 4)));
@@ -222,50 +297,4 @@ pub fn sample_inventory() -> rscraft_items::inventory::Inventory {
         Some(ItemStack::new(ItemId::LEATHER_CHESTPLATE, 1)),
     );
     inv
-}
-
-/// A readable item name for the HUD and tooltips.
-pub fn display_name(id: ItemId) -> String {
-    match id {
-        ItemId::PLANKS => "Oak Wood Planks".into(),
-        ItemId::LOG => "Oak Wood".into(),
-        ItemId::LEAVES => "Oak Leaves".into(),
-        ItemId::SLAB => "Stone Slab".into(),
-        ItemId::STAIRS => "Oak Wood Stairs".into(),
-        ItemId::SAPLING => "Oak Sapling".into(),
-        ItemId::BEDROCK => "Bedrock".into(),
-        ItemId::COBBLESTONE => "Cobblestone".into(),
-        ItemId::CRAFTING_TABLE => "Crafting Table".into(),
-        ItemId::IRON_ORE => "Iron Ore".into(),
-        ItemId::COAL_ORE => "Coal Ore".into(),
-        ItemId::DIAMOND_ORE => "Diamond Ore".into(),
-        ItemId::IRON_BLOCK => "Block of Iron".into(),
-        ItemId::IRON_PICKAXE => "Iron Pickaxe".into(),
-        ItemId::IRON_SWORD => "Iron Sword".into(),
-        ItemId::IRON_SHOVEL => "Iron Shovel".into(),
-        ItemId::IRON_AXE => "Iron Axe".into(),
-        ItemId::WOOD_PICKAXE => "Wooden Pickaxe".into(),
-        ItemId::WOOD_SWORD => "Wooden Sword".into(),
-        ItemId::STONE_PICKAXE => "Stone Pickaxe".into(),
-        ItemId::DIAMOND_PICKAXE => "Diamond Pickaxe".into(),
-        ItemId::DIAMOND_SWORD => "Diamond Sword".into(),
-        ItemId::LEATHER_HELMET => "Leather Cap".into(),
-        ItemId::LEATHER_CHESTPLATE => "Leather Tunic".into(),
-        ItemId::DIAMOND_CHESTPLATE => "Diamond Chestplate".into(),
-        ItemId::FLINT_AND_STEEL => "Flint and Steel".into(),
-        _ => {
-            let mut out = String::new();
-            for (index, word) in rscraft_items::name(id).split('_').enumerate() {
-                if index > 0 {
-                    out.push(' ');
-                }
-                let mut chars = word.chars();
-                if let Some(first) = chars.next() {
-                    out.extend(first.to_uppercase());
-                    out.extend(chars);
-                }
-            }
-            out
-        }
-    }
 }

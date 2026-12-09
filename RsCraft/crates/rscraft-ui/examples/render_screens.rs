@@ -64,25 +64,25 @@ fn main() {
         list.rect(0.0, 160.0, 427.0, 80.0, Color::rgb(0x54, 0x7A, 0x3A));
         let mut hotbar = Hotbar::at_bottom(427.0, 240.0);
         hotbar.selected = 2;
-        let names = [
-            "iron_pickaxe",
-            "iron_axe",
-            "iron_shovel",
-            "stone",
-            "dirt",
-            "grass_side",
-            "planks_oak",
-            "cobblestone",
-            "stone_slab_side",
+        use rscraft_items::item::ItemId;
+        use rscraft_items::stack::ItemStack;
+        let stacks = [
+            ItemStack::new(ItemId::IRON_PICKAXE, 1),
+            ItemStack::new(ItemId::IRON_AXE, 1),
+            ItemStack::new(ItemId::IRON_SHOVEL, 1),
+            ItemStack::new(ItemId::STONE, 64),
+            ItemStack::new(ItemId::DIRT, 64),
+            ItemStack::new(ItemId::GRASS, 64),
+            ItemStack::with_meta(ItemId::PLANKS, 64, 2),
+            ItemStack::new(ItemId::COBBLESTONE, 64),
+            ItemStack::new(ItemId::SLAB, 64),
         ];
-        for (slot, name) in names.iter().enumerate() {
-            let texture = set.icon(name);
-            hotbar.items[slot] = Some(ItemIcon {
-                texture,
-                color: Color::rgb(0x88, 0x88, 0x88),
-                count: (slot >= 3).then_some(64),
-                durability: (slot == 0).then_some(0.75),
-            });
+        for (slot, stack) in stacks.into_iter().enumerate() {
+            let mut icon = ItemIcon::for_stack(&set, stack);
+            if slot == 0 {
+                icon.durability = Some(0.75);
+            }
+            hotbar.items[slot] = Some(icon);
         }
         hotbar.draw(&mut list, &set);
         list.text(6.0, 6.0, "Hotbar and item icons", Color::WHITE);

@@ -897,10 +897,9 @@ pub fn draw_stack(
     list: &mut DrawList,
     set: &TextureSet,
     rect: Rect,
-    item: rscraft_items::item::ItemId,
-    count: u8,
+    stack: rscraft_items::stack::ItemStack,
 ) {
-    if let Some(icon) = set.item_icon(item) {
+    if let Some(icon) = set.stack_icon(stack) {
         list.quad(
             icon,
             rect.x + 1.0,
@@ -919,6 +918,7 @@ pub fn draw_stack(
             Color::rgb(0x7A, 0x6A, 0x4A),
         );
     }
+    let count = stack.count();
     if count > 1 {
         let text = count.to_string();
         let width = set.font.width(&text, 1.0);
@@ -1020,7 +1020,7 @@ pub fn draw_hud(
     for slot in 0..9 {
         hotbar.items[slot] = inventory.get(slot).map(|stack| {
             let mut icon = ItemIcon::colored(Color::WHITE, Some(u32::from(stack.count())));
-            icon.texture = set.item_icon(stack.item());
+            icon.texture = set.stack_icon(stack);
             icon
         });
     }
@@ -1085,7 +1085,7 @@ pub fn draw_hud(
 
     if hud.name_alpha > 0.01 {
         if let Some(stack) = inventory.held() {
-            let name = crate::content::display_name(stack.item());
+            let name = crate::content::display_name_stack(stack);
             let width = set.font.width(&name, 1.0);
             let alpha = (hud.name_alpha.clamp(0.0, 1.0) * 255.0) as u8;
             list.text(
@@ -1101,7 +1101,7 @@ pub fn draw_hud(
 impl ItemIcon {
     pub fn for_stack(set: &TextureSet, stack: rscraft_items::stack::ItemStack) -> Self {
         let mut icon = Self::colored(Color::WHITE, Some(u32::from(stack.count())));
-        icon.texture = set.item_icon(stack.item());
+        icon.texture = set.stack_icon(stack);
         icon
     }
 }

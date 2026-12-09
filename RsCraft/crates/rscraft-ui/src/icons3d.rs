@@ -7,6 +7,7 @@
 
 use crate::texture::TextureSet;
 use rscraft_assets::Image;
+use rscraft_items::icons::{FaceTint, IconLayer, Tint};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -31,9 +32,26 @@ struct Raw {
 }
 
 /// Bake `model` (a name under `models/block/`) into an icon.
+#[cfg(test)]
 pub(crate) fn bake_block_icon(set: &TextureSet, model: &str) -> Option<Image> {
+    bake_model_at(set, &format!("models/block/{model}.json"))
+}
+
+/// A BlockModel icon referenced by its `minecraft:item/...` or
+/// `minecraft:block/...` name.
+pub(crate) fn bake_model_icon(set: &TextureSet, model: &str) -> Option<Image> {
+    let path = model.strip_prefix("minecraft:").unwrap_or(model);
+    let path = if path.starts_with("models/") {
+        format!("{path}.json")
+    } else {
+        format!("models/{path}.json")
+    };
+    bake_model_at(set, &path)
+}
+
+fn bake_model_at(set: &TextureSet, path: &str) -> Option<Image> {
     let mut textures = HashMap::new();
-    let raw = load_model(set, &format!("models/block/{model}.json"), &mut textures, 0)?;
+    let raw = load_model(set, path, &mut textures, 0)?;
     let mut faces = Vec::new();
     for element in &raw.elements {
         let from = vector(element.get("from")?, 0.0)?;
@@ -96,6 +114,174 @@ pub(crate) fn bake_block_icon(set: &TextureSet, model: &str) -> Option<Image> {
         raw.gui_rotation[2],
     ];
     let scale = raw.gui_scale[0].abs().max(0.01);
+    render_faces(set, faces, rotation, scale)
+}
+
+/// Render one full cube from the three textures in an `IconSpec::BlockCube`.
+pub(crate) fn bake_cube_icon(
+    set: &TextureSet,
+    top: &str,
+    side: &str,
+    front: &str,
+    tints: FaceTint,
+) -> Option<Image> {
+    let mut faces = Vec::new();
+    for (direction, texture, tint) in [
+        ("up", top, tints.top),
+        ("down", top, tints.top),
+        ("north", front, tints.front),
+        ("south", front, tints.front),
+        ("east", side, tints.side),
+        ("west", side, tints.side),
+    ] {
+        let corners = face_corners(direction, [0.0; 3], [16.0; 3])?;
+        let shade = match direction {
+            "up" => 1.0,
+            "down" => 0.5,
+            "east" | "west" => 0.62,
+            _ => 0.8,
+        };
+        faces.push(Face {
+            corners,
+            uv: [0.0, 0.0, 1.0, 1.0],
+            texture: texture.to_owned(),
+            tint: Some(tint_rgb(tint)),
+            shade,
+        });
+    }
+    render_faces(set, faces, [-30.0, 225.0, 0.0], 0.625)
+}
+
+/// Compose the `Flat` layers of an icon, then optionally add the glint.
+pub(crate) fn bake_flat_icon(set: &TextureSet, layers: &[IconLayer], glint: bool) -> Option<Image> {
+    let mut pixels = vec![0u8; (ICON * ICON * 4) as usize];
+    let mut drew = false;
+    for layer in layers {
+        let Some(texture) = load_texture(set, layer.texture) else {
+            continue;
+        };
+        drew = true;
+        let tint = tint_rgb(layer.tint);
+        for y in 0..ICON {
+            for x in 0..ICON {
+                let tx = (x * texture.width / ICON).min(texture.width - 1);
+                let ty = (y * texture.height / ICON).min(texture.height - 1);
+                let source = ((ty * texture.width + tx) * 4) as usize;
+                let alpha = texture.rgba[source + 3] as f32 / 255.0;
+                if alpha <= 0.0 {
+                    continue;
+                }
+                let out = ((y * ICON + x) * 4) as usize;
+                for channel in 0..3 {
+                    let color =
+                        texture.rgba[source + channel] as f32 * tint[channel] as f32 / 255.0;
+                    pixels[out + channel] = (pixels[out + channel] as f32 * (1.0 - alpha)
+                        + color * alpha)
+                        .min(255.0) as u8;
+                }
+                pixels[out + 3] = (pixels[out + 3] as f32 * (1.0 - alpha) + 255.0 * alpha) as u8;
+            }
+        }
+    }
+    if !drew {
+        return None;
+    }
+    if glint {
+        apply_glint(set, &mut pixels);
+    }
+    Some(Image {
+        width: ICON,
+        height: ICON,
+        rgba: pixels,
+    })
+}
+
+pub(crate) fn bake_flat_region(
+    set: &TextureSet,
+    texture: &str,
+    region: [u32; 4],
+    tint: Tint,
+) -> Option<Image> {
+    let image = load_texture(set, texture)?;
+    let [rx, ry, rw, rh] = region;
+    if rw == 0 || rh == 0 || rx + rw > image.width || ry + rh > image.height {
+        return None;
+    }
+    let tint = tint_rgb(tint);
+    let mut pixels = vec![0u8; (ICON * ICON * 4) as usize];
+    for y in 0..ICON {
+        for x in 0..ICON {
+            let sx = rx + x * rw / ICON;
+            let sy = ry + y * rh / ICON;
+            let source = ((sy * image.width + sx) * 4) as usize;
+            let alpha = image.rgba[source + 3] as f32 / 255.0;
+            if alpha <= 0.0 {
+                continue;
+            }
+            let out = ((y * ICON + x) * 4) as usize;
+            for channel in 0..3 {
+                pixels[out + channel] =
+                    (image.rgba[source + channel] as f32 * tint[channel] as f32 / 255.0) as u8;
+            }
+            pixels[out + 3] = (255.0 * alpha) as u8;
+        }
+    }
+    Some(Image {
+        width: ICON,
+        height: ICON,
+        rgba: pixels,
+    })
+}
+
+/// Real textures for `builtin/entity` item models that have no cuboids.
+pub(crate) fn entity_fallback(model: &str) -> Option<(&'static str, [u32; 4])> {
+    if model.ends_with("banner") {
+        return Some(("items/banner_base", [0, 0, 16, 16]));
+    }
+    let skin = if model.ends_with("skull_skeleton") {
+        "entity/skeleton/skeleton"
+    } else if model.ends_with("skull_wither") {
+        "entity/wither/wither"
+    } else if model.ends_with("skull_zombie") {
+        "entity/zombie/zombie"
+    } else if model.ends_with("skull_char") {
+        "entity/steve"
+    } else if model.ends_with("skull_creeper") {
+        "entity/creeper/creeper"
+    } else {
+        return None;
+    };
+    // The 8x8 face at (8,8) in every 1.8 entity skin.
+    Some((skin, [8, 8, 8, 8]))
+}
+
+fn tint_rgb(tint: Tint) -> [u8; 3] {
+    match tint {
+        Tint::None => [255, 255, 255],
+        Tint::Grass => [0x91, 0xBD, 0x59],
+        Tint::Foliage => [0x79, 0xC0, 0x5A],
+        Tint::Leather(color) => rgb(color).map(|c| c.max(24)),
+        Tint::SpawnEgg(color) | Tint::Potion(color) | Tint::Fixed(color) => rgb(color),
+    }
+}
+
+fn rgb(color: u32) -> [u8; 3] {
+    [
+        ((color >> 16) & 0xFF) as u8,
+        ((color >> 8) & 0xFF) as u8,
+        (color & 0xFF) as u8,
+    ]
+}
+
+fn render_faces(
+    set: &TextureSet,
+    faces: Vec<Face>,
+    rotation: [f32; 3],
+    scale: f32,
+) -> Option<Image> {
+    if faces.is_empty() {
+        return None;
+    }
     let projected: Vec<[[f32; 3]; 4]> = faces
         .iter()
         .map(|face| face.corners.map(|p| rotate(p, rotation)))
@@ -134,9 +320,6 @@ pub(crate) fn bake_block_icon(set: &TextureSet, model: &str) -> Option<Image> {
     });
     for index in order {
         let face = &faces[index];
-        // Painter order draws back faces first; they are covered by the front
-        // faces, so no explicit culling is needed and transparency still works.
-        let shade = face.shade;
         let texture = image_cache
             .entry(face.texture.clone())
             .or_insert_with(|| load_texture(set, &face.texture));
@@ -149,13 +332,44 @@ pub(crate) fn bake_block_icon(set: &TextureSet, model: &str) -> Option<Image> {
                 -(p[1] - center.1) * fit + ICON as f32 * 0.5,
             )
         });
-        draw_face(&mut pixels, screen, face, texture, shade);
+        draw_face(&mut pixels, screen, face, texture, face.shade);
     }
     Some(Image {
         width: ICON,
         height: ICON,
         rgba: pixels,
     })
+}
+
+pub(crate) fn add_glint(set: &TextureSet, image: &mut Image) {
+    apply_glint(set, &mut image.rgba);
+}
+
+fn apply_glint(set: &TextureSet, pixels: &mut [u8]) {
+    let Some(glint) = load_texture(set, "misc/enchanted_item_glint") else {
+        return;
+    };
+    let purple = [0x80u8, 0x40, 0xCC];
+    for y in 0..ICON {
+        for x in 0..ICON {
+            let out = ((y * ICON + x) * 4) as usize;
+            if pixels[out + 3] == 0 {
+                continue;
+            }
+            let gx = (x + 7) % glint.width;
+            let gy = (y + 11) % glint.height;
+            let src = ((gy * glint.width + gx) * 4) as usize;
+            let shine = glint.rgba[src] as f32 / 255.0 * glint.rgba[src + 3] as f32 / 255.0;
+            if shine <= 0.0 {
+                continue;
+            }
+            for channel in 0..3 {
+                pixels[out + channel] = (pixels[out + channel] as f32
+                    + purple[channel] as f32 * shine * 0.55)
+                    .min(255.0) as u8;
+            }
+        }
+    }
 }
 
 fn vector(value: &Value, pad: f32) -> Option<[f32; 3]> {
@@ -346,32 +560,52 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_block_model_bakes_an_isometric_icon() {
+    fn every_creative_entry_bakes_an_icon() {
         let Some(path) = TextureSet::cached_jar_path() else {
             return;
         };
         let set = TextureSet::from_jar(&path).expect("jar");
-        for item in crate::content::TABS.iter().flat_map(|tab| tab.items) {
-            if let Some(model) = crate::content::block_model(*item) {
-                let image =
-                    bake_block_icon(&set, model).unwrap_or_else(|| panic!("{model} did not bake"));
-                let opaque = image.rgba.chunks(4).filter(|px| px[3] > 0).count();
-                assert!(opaque > 40, "{model} has only {opaque} opaque pixels");
-                // Three shades: a top face brighter than both sides.
-                let max = image
-                    .rgba
-                    .chunks(4)
-                    .map(|px| px[0].max(px[1]).max(px[2]))
-                    .max();
-                let min = image
-                    .rgba
-                    .chunks(4)
-                    .filter(|px| px[3] > 0)
-                    .map(|px| px[0].max(px[1]).max(px[2]))
-                    .min();
-                assert!(max.unwrap_or(0) > min.unwrap_or(255), "{model} is flat");
+        let mut cubes = 0;
+        let mut flats = 0;
+        let mut models = 0;
+        for index in 0..crate::content::TABS.len() {
+            for entry in crate::content::tab_items(index) {
+                let icon = entry.icon().expect("icon row");
+                match icon.spec {
+                    rscraft_items::icons::IconSpec::BlockCube {
+                        top,
+                        side,
+                        front,
+                        tints,
+                    } => {
+                        let image = bake_cube_icon(&set, top, side, front, tints)
+                            .unwrap_or_else(|| panic!("{entry:?} cube did not bake"));
+                        assert!(image.rgba.chunks(4).any(|px| px[3] > 0));
+                        cubes += 1;
+                    }
+                    rscraft_items::icons::IconSpec::Flat { layers } => {
+                        let image = bake_flat_icon(&set, layers, false)
+                            .unwrap_or_else(|| panic!("{entry:?} flat did not bake"));
+                        assert!(image.rgba.chunks(4).any(|px| px[3] > 0));
+                        flats += 1;
+                    }
+                    rscraft_items::icons::IconSpec::BlockModel { model, tint, .. } => {
+                        // Chest is a builtin/entity model; the UI supplies its
+                        // entity texture fallback.
+                        if !model.ends_with("chest") {
+                            let image = bake_model_icon(&set, model).or_else(|| {
+                                let (texture, region) = entity_fallback(model)?;
+                                bake_flat_region(&set, texture, region, tint)
+                            });
+                            let image = image.unwrap_or_else(|| panic!("{entry:?} {model}"));
+                            assert!(image.rgba.chunks(4).any(|px| px[3] > 0));
+                        }
+                        models += 1;
+                    }
+                }
             }
         }
+        assert!(cubes > 20 && flats > 20 && models > 2);
     }
 
     #[test]
@@ -401,5 +635,20 @@ mod tests {
                     .unwrap_or(0)
         };
         assert!(height(&slab) < height(&cube));
+    }
+
+    #[test]
+    fn glint_changes_the_icon() {
+        let Some(path) = TextureSet::cached_jar_path() else {
+            return;
+        };
+        let set = TextureSet::from_jar(&path).expect("jar");
+        let layers = &[rscraft_items::icons::IconLayer {
+            texture: "items/diamond_sword",
+            tint: rscraft_items::icons::Tint::None,
+        }];
+        let plain = bake_flat_icon(&set, layers, false).expect("plain");
+        let shiny = bake_flat_icon(&set, layers, true).expect("glint");
+        assert_ne!(plain.rgba, shiny.rgba);
     }
 }

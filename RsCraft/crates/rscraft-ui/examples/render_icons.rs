@@ -6,9 +6,8 @@ fn main() {
     let set = TextureSet::from_cached_jar_or_fallback();
     let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-preview");
     std::fs::create_dir_all(&out).unwrap();
-    let items: Vec<_> = rscraft_ui::content::TABS
-        .iter()
-        .flat_map(|tab| tab.items)
+    let items: Vec<_> = (0..rscraft_ui::content::TABS.len())
+        .flat_map(rscraft_ui::content::tab_items)
         .copied()
         .collect();
     let cols = 8u32;
@@ -18,7 +17,7 @@ fn main() {
     for (index, item) in items.iter().enumerate() {
         let x = (index as u32 % cols) as f32 * 40.0 + 4.0;
         let y = (index as u32 / cols) as f32 * 40.0 + 4.0;
-        if let Some(icon) = set.item_icon(*item) {
+        if let Some(icon) = set.item_icon(item.item, item.damage, false) {
             list.quad(icon, x, y, 32.0, 32.0, [0.0, 0.0, 1.0, 1.0], Color::WHITE);
         }
     }
@@ -33,14 +32,14 @@ fn main() {
     );
     raster.write_png(out.join("icons.png")).unwrap();
     let picks = [
-        rscraft_items::item::ItemId::STONE,
-        rscraft_items::item::ItemId::GRASS,
-        rscraft_items::item::ItemId::PLANKS,
-        rscraft_items::item::ItemId::SLAB,
-        rscraft_items::item::ItemId::STAIRS,
+        (rscraft_items::item::ItemId::STONE, 0),
+        (rscraft_items::item::ItemId::GRASS, 0),
+        (rscraft_items::item::ItemId::PLANKS, 2),
+        (rscraft_items::item::ItemId::SLAB, 0),
+        (rscraft_items::item::ItemId::STAIRS, 0),
     ];
-    for item in picks {
-        if let Some(icon) = set.item_icon(item) {
+    for (item, damage) in picks {
+        if let Some(icon) = set.item_icon(item, damage, false) {
             let mut raster = Raster::new(128, 128, Color::BLACK);
             let mut list = DrawList::new();
             list.quad(
@@ -62,7 +61,7 @@ fn main() {
                 },
             );
             raster
-                .write_png(out.join(format!("icon-{}.png", rscraft_items::name(item))))
+                .write_png(out.join(format!("icon-{}-{damage}.png", rscraft_items::name(item))))
                 .unwrap();
         }
     }

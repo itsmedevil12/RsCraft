@@ -34,23 +34,26 @@ from a drag. `Hotbar` follows 1.8 geometry exactly: a 182x22 strip at
 
 ## Icons and inventories
 
-* Block items render as baked isometric cubes. `icons3d` reads the cached
-  `models/block/*.json` chain, applies the model's `display.gui` rotation and
-  scale, projects its cuboids, shades the top face brightest and rasterises the
-  real textures once into a 32x32 icon. Slabs and stairs use the model's own
-  elements, so their silhouettes are correct.
-* Flat items stay 2D sprites from `textures/items` or `textures/blocks`.
-* Icons are cached in the `TextureSet`, so the draw list only ever references a
-  `TextureId`; nothing is re-baked per frame.
-* `content::TABS` is the data-driven creative tab table. Each tab carries an
-  item slice from `rscraft-items`; empty tabs still lay out and hit-test, and
-  adding items needs no screen change.
-* The survival inventory uses `rscraft_items::Inventory` flat slots (hotbar
-  0..8, main 9..35, armour 36..39 boots-first, no offhand) and maps them onto
-  1.8's slot rectangles.
-* `widgets::draw_hud` draws the crosshair, hotbar, hearts, hunger, XP bar and
-  the fading item name, with `Hud::tick` advancing the fade.
-
+* Every item icon comes from `rscraft_items::icon(item, damage)` — there is no
+  guessed id-to-texture table in the UI.
+  * `BlockCube` is drawn as an isometric cube with the icon's top/side/front
+    textures and per-face tints, using vanilla's `display.gui` angle.
+  * `Flat` composes its layer0..layer4 sprites with the icon's `Tint`
+    (grass/foliage, leather, potion, spawn egg, fixed) and the real
+    `misc/enchanted_item_glint.png` when `Icon::glint` is set.
+  * `BlockModel` uses the model's cuboids (slabs, stairs, …); `builtin/entity`
+    models fall back to their real 1.8 entity textures (chest, skull face,
+    banner cloth).
+* Icons are baked once into 32x32 textures and cached by
+  `(item, damage, glint)`; a draw list only ever holds a `TextureId`.
+* The creative inventory is built from `rscraft_items::icons()` — all 1.8
+  item/damage rows — and classified into the ten data-driven tabs. Grid and
+  scrollbar handle the full list.
+* Survival/creative inventories use `rscraft_items::Inventory` flat slots
+  (hotbar 0..8, main 9..35, armour 36..39 boots-first, no offhand).
+* The HUD item-name label uses the generated display names (`item_entry` /
+  `block_entry` plus metadata variants), so a birch planks stack reads
+  "Birch Wood Planks".
 ## Example
 
 ```rust

@@ -352,7 +352,13 @@ fn creative_inventory_is_data_driven_and_has_a_9x5_grid() {
     let set = jar_or_fallback();
     let state = UiState::default();
     assert_eq!(rscraft_ui::content::TABS[0].title, "Building Blocks");
-    assert!(rscraft_ui::content::TABS[0].items.len() >= 20);
+    assert!(rscraft_ui::content::tab_items(0).len() >= 20);
+    for index in 0..rscraft_ui::content::TABS.len() {
+        assert!(
+            !rscraft_ui::content::tab_items(index).is_empty(),
+            "tab {index} has no items"
+        );
+    }
     let output = build(Screen::CreativeInventory, &set, &state, (854.0, 480.0));
     let ids = hit_ids(&output);
     for index in 0..rscraft_ui::content::TABS.len() {
@@ -364,20 +370,15 @@ fn creative_inventory_is_data_driven_and_has_a_9x5_grid() {
             .count(),
         9
     );
+    assert!(rscraft_ui::content::tab_items(0).len() > 45, "full list");
     assert_eq!(
-        rscraft_ui::content::TABS[0].items.len(),
         ids.iter()
             .filter(|id| id.starts_with("creative_") && !id.contains("hotbar"))
-            .count()
+            .count(),
+        45,
+        "only the 9x5 viewport is hit-testable"
     );
-    // Empty grid cells are still drawn: 45 slots, not only the 23 items.
-    let slot_quads = output
-        .list
-        .commands
-        .iter()
-        .filter(|command| matches!(command, rscraft_ui::DrawCommand::Quad { .. }))
-        .count();
-    assert!(slot_quads > 45);
+    assert!(!ids.contains(&"creative_45".to_owned()));
 }
 
 #[test]
@@ -388,9 +389,18 @@ fn block_icons_are_isometric_and_cached() {
     }
     let stone = rscraft_items::item::ItemId::STONE;
     let stick = rscraft_items::item::ItemId::STICK;
-    let block = set.item_icon(stone).expect("stone icon");
-    assert_eq!(block, set.item_icon(stone).expect("cached"), "built once");
-    let stick_icon = set.item_icon(stick).expect("stick icon");
+    let block = set.item_icon(stone, 0, false).expect("stone icon");
+    assert_eq!(
+        block,
+        set.item_icon(stone, 0, false).expect("cached"),
+        "built once"
+    );
+    let stick_icon = set.item_icon(stick, 0, false).expect("stick icon");
+    // An enchanted icon has a different baked texture than the plain one.
+    let enchanted = rscraft_items::item::ItemId::new(403);
+    let plain = set.item_icon(enchanted, 0, false).expect("book");
+    let shiny = set.item_icon(enchanted, 0, true).expect("glint book");
+    assert_ne!(plain, shiny);
     assert_ne!(block, stick_icon);
     let texture = set.get(block).expect("icon texture");
     assert_eq!(texture.width, 32);
@@ -409,14 +419,14 @@ fn hud_draws_bars_crosshair_and_item_name() {
     let output = build(Screen::Hud, &set, &state, (854.0, 480.0));
     assert!(output.list.commands.iter().any(|command| matches!(
         command,
-        rscraft_ui::DrawCommand::Text { text, .. } if text == "Oak Wood Planks"
+        rscraft_ui::DrawCommand::Text { text, .. } if text == "Birch Wood Planks"
     )));
     let mut quiet = UiState::default();
     quiet.hud.name_alpha = 0.0;
     let without = build(Screen::Hud, &set, &quiet, (854.0, 480.0));
     assert!(!without.list.commands.iter().any(|command| matches!(
         command,
-        rscraft_ui::DrawCommand::Text { text, .. } if text == "Oak Wood Planks"
+        rscraft_ui::DrawCommand::Text { text, .. } if text == "Birch Wood Planks"
     )));
     // Hearts, hunger and XP use the icons texture.
     let icons = set.hud_icons.expect("icons.png");
@@ -452,4 +462,31 @@ fn phone_hit_areas_are_at_least_48_dp() {
             }
         }
     }
+}
+
+#[test]
+fn every_creative_entry_has_a_rendered_icon() {
+    let set = jar_or_fallback();
+    if !matches!(set.source, rscraft_ui::texture::Source::Jar(_)) {
+        return;
+    }
+    let mut missing = Vec::new();
+    for index in 0..rscraft_ui::content::TABS.len() {
+        for entry in rscraft_ui::content::tab_items(index) {
+            let Some(icon) = set.item_icon(entry.item, entry.damage, false) else {
+                missing.push(format!("{:?}:{} no texture", entry.item, entry.damage));
+                continue;
+            };
+            let texture = set.get(icon).expect("icon");
+            if !texture.pixels.chunks(4).any(|px| px[3] > 0) {
+                missing.push(format!("{:?}:{} transparent", entry.item, entry.damage));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "{} icons missing: {:?}",
+        missing.len(),
+        &missing[..missing.len().min(10)]
+    );
 }
