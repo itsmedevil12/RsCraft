@@ -10,3 +10,7 @@ description = "RsCraft 1.8.9 item and block data: hardness, tool tiers, mining t
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Only for the icon test that checks texture names against the cached jar.
+rscraft-assets = { path = "../rscraft-assets" }

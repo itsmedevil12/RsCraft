@@ -51,6 +51,8 @@ pub mod drops;
 pub mod food;
 pub mod fuel;
 mod generated;
+mod generated_icons;
+pub mod icons;
 pub mod inventory;
 pub mod item;
 pub mod mining;
@@ -70,6 +72,7 @@ pub use data::{
 pub use drops::{DropGroup, DropMeta, DropTable, WeightedDrop, block_drops, roll_drops};
 pub use food::{FoodEntry, food, foods, saturation_restored};
 pub use fuel::{FuelEntry, fuel_ticks, fuels, is_fuel};
+pub use icons::{FaceTint, Icon, IconEntry, IconLayer, IconSpec, Tint, first_icon, icon, icons};
 pub use inventory::{ARMOR_SLOTS, HOTBAR_SLOTS, Inventory, MAIN_SLOTS, TOTAL_SLOTS};
 pub use item::{ArmorSlot, ItemDef, ItemId, Tool, ToolKind, ToolTier, item, items};
 pub use mining::{break_seconds, break_ticks, can_harvest, wear_on_break};
