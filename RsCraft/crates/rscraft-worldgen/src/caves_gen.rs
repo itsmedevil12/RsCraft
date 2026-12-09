@@ -245,6 +245,11 @@ impl Carve<'_> {
                              vertical {vertical:.6} x {low_x}..{high_x} y {low_y}..{high_y} z {low_z}..{high_z}"
                         );
                     }
+                    let detail = std::env::var_os("CAVE_ROOM_DETAIL").is_some();
+                    let mut sphere_hits = 0u64;
+                    let mut inner_hits = 0u64;
+                    let mut refused = 0u64;
+                    let mut placed = 0u64;
                     // Refuse to carve if the tunnel would break into water or lava.
                     let mut wet = false;
                     for yy in low_x..high_x {
@@ -271,15 +276,21 @@ impl Carve<'_> {
                                 let nz = (f64::from(cz + self.chunk_z * 16) + 0.5 - z) / radius;
                                 let mut broke_surface = false;
                                 if nx * nx + nz * nz < 1.0 {
+                                    sphere_hits += 1;
                                     let mut gy = high_y;
                                     while gy > low_y {
                                         let ny = (f64::from(gy - 1) + 0.5 - y) / vertical;
                                         if ny > -0.7 && nx * nx + ny * ny + nz * nz < 1.0 {
+                                            inner_hits += 1;
                                             let above = self.get(cx, gy - 1, cz);
                                             if above == ID_GRASS || above == ID_MYCELIUM {
                                                 broke_surface = true;
                                             }
+                                            if !replaceable(above) {
+                                                refused += 1;
+                                            }
                                             if replaceable(above) {
+                                                placed += 1;
                                                 log::CARVED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                                 if gy - 1 < 10 {
                                                     self.set(cx, gy - 1, cz, ID_LAVA);
@@ -299,6 +310,11 @@ impl Carve<'_> {
                                 }
                             }
                         }
+                    }
+                    if detail {
+                        eprintln!(
+                            "ROOMDETAIL step {step} window x {low_x}..{high_x} y {low_y}..{high_y} z {low_z}..{high_z} sphere {sphere_hits} inner {inner_hits} refused {refused} placed {placed} wet {wet}"
+                        );
                     }
                 }
             }
