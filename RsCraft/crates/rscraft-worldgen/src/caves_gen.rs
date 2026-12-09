@@ -116,7 +116,7 @@ impl Carve<'_> {
     #[allow(clippy::too_many_arguments)]
     fn room(
         &mut self,
-        random: &mut JavaRandom,
+        seed: i64,
         chunk_x: i32,
         chunk_z: i32,
         start_x: f64,
@@ -129,6 +129,14 @@ impl Carve<'_> {
         steps: i32,
         height_modifier: f64,
     ) {
+        let mut random = JavaRandom::new(seed);
+        let debug = std::env::var_os("CAVE_DEBUG").is_some();
+        if debug {
+            eprintln!(
+                "ROOMARGS seed {seed} chunk {chunk_x} {chunk_z} start {start_x} {start_y} {start_z} \
+                 thickness {thickness} yaw {yaw} pitch {pitch} step {step} steps {steps} hm {height_modifier}"
+            );
+        }
         let mut x = start_x;
         let mut y = start_y;
         let mut z = start_z;
@@ -176,10 +184,10 @@ impl Carve<'_> {
 
             log::ROOMS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if !carved_through_middle && step == split_at && thickness > 1.0f32 && steps > 0 {
-                let seed = random.next_long();
+                let left_seed = random.next_long();
                 let left_thickness = random.next_float() * 0.5 + 0.5;
                 self.room(
-                    &mut JavaRandom::new(seed),
+                    left_seed,
                     chunk_x,
                     chunk_z,
                     x,
@@ -192,10 +200,10 @@ impl Carve<'_> {
                     steps,
                     1.0,
                 );
-                let seed = random.next_long();
+                let right_seed = random.next_long();
                 let right_thickness = random.next_float() * 0.5 + 0.5;
                 self.room(
-                    &mut JavaRandom::new(seed),
+                    right_seed,
                     chunk_x,
                     chunk_z,
                     x,
@@ -231,6 +239,12 @@ impl Carve<'_> {
                     let low_z = (floor(z - radius) - self.chunk_z * 16 - 1).max(0);
                     let high_z = (floor(z + radius) - self.chunk_z * 16 + 1).min(16);
 
+                    if debug {
+                        eprintln!(
+                            "ROOM step {step} centre {x:.6} {y:.6} {z:.6} radius {radius:.6} \
+                             vertical {vertical:.6} x {low_x}..{high_x} y {low_y}..{high_y} z {low_z}..{high_z}"
+                        );
+                    }
                     // Refuse to carve if the tunnel would break into water or lava.
                     let mut wet = false;
                     for yy in low_x..high_x {
@@ -315,8 +329,12 @@ fn carve_cell(
         let z = f64::from(carve_z * 16 + random.next_int_bound(16));
         let mut branches = 1;
         if random.next_int_bound(4) == 0 {
+            // `func_180703_a(this.rand.nextLong(), ...)` evaluates the seed first, then
+            // the body draws `1.0F + this.field_75038_b.nextFloat() * 6.0F` from the
+            // same cell random, so the order is nextLong then nextFloat.
+            let room_seed = random.next_long();
             let thickness = 1.0 + random.next_float() * 6.0;
-            carve.room(random, chunk_x, chunk_z, x, y, z, thickness, 0.0, 0.0, -1, -1, 0.5);
+            carve.room(room_seed, chunk_x, chunk_z, x, y, z, thickness, 0.0, 0.0, -1, -1, 0.5);
             branches += random.next_int_bound(4);
         }
         for _ in 0..branches {
@@ -326,7 +344,8 @@ fn carve_cell(
             if random.next_int_bound(10) == 0 {
                 thickness *= random.next_float() * random.next_float() * 3.0 + 1.0;
             }
-            carve.room(random, chunk_x, chunk_z, x, y, z, thickness, yaw, pitch, 0, 0, 1.0);
+            let room_seed = random.next_long();
+            carve.room(room_seed, chunk_x, chunk_z, x, y, z, thickness, yaw, pitch, 0, 0, 1.0);
         }
     }
 }
