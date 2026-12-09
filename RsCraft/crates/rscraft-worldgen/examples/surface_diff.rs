@@ -60,8 +60,22 @@ fn main() {
             at += 8 + 65536 * 2 + 256;
         }
     }
+    // Only score chunks the server finished: TerrainPopulated must be 1. Chunks on the
+    // edge of the generated area can be partial, and comparing against those measures
+    // the server's stopping point rather than this crate.
+    let finished: std::collections::HashSet<(i32, i32)> = std::fs::read_to_string(".local/finished.txt")
+        .map(|text| {
+            text.lines()
+                .filter_map(|line| {
+                    let mut parts = line.split_whitespace();
+                    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let interior = |x: i32, z: i32| {
-        (-1..=1).all(|dx| (-1..=1).all(|dz| present.contains(&(x + dx, z + dz))))
+        finished.contains(&(x, z))
+            && (-1..=1).all(|dx| (-1..=1).all(|dz| present.contains(&(x + dx, z + dz))))
     };
 
     let mut biomes = overworld(seed);

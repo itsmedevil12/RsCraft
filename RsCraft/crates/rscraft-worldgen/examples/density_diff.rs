@@ -68,6 +68,19 @@ fn main() {
     let mut big_water = 0u64;
     let mut big_total = 0u64;
     let mut big_sign: (u64, u64) = (0, 0);
+    // Only score chunks the server finished: TerrainPopulated must be 1. Chunks on the
+    // edge of the generated area can be partial, and comparing against those measures
+    // the server's stopping point rather than this crate.
+    let finished: std::collections::HashSet<(i32, i32)> = std::fs::read_to_string(".local/finished.txt")
+        .map(|text| {
+            text.lines()
+                .filter_map(|line| {
+                    let mut parts = line.split_whitespace();
+                    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let mut offset = 20usize;
     for _ in 0..count {
         let chunk_x = read_i32(&bytes, offset);
@@ -80,6 +93,11 @@ fn main() {
         let mut biome_grid = [0i32; 100];
         biome_grid.copy_from_slice(&grid[..100]);
 
+        if !finished.is_empty() && !finished.contains(&(chunk_x, chunk_z)) {
+            // The offset advance lives further down, so it has to be done here too.
+            offset = offset_next;
+            continue;
+        }
         field.initialize(chunk_x, chunk_z, &biome_grid);
         for block in blocks.iter_mut() {
             *block = rscraft_worldgen::blocks::AIR;
