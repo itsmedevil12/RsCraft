@@ -19,8 +19,9 @@
 //! `input_meta` is `None` for the block inputs. `SmeltingRecipe::output_stack`
 //! produces the stack the furnace would place in its output slot.
 //!
-//! Fuel burn times are not modelled, and neither is the furnace's own
-//! inventory/tick loop.
+//! Fuel burn times are in [`crate::fuel`]; the furnace's own inventory/tick
+//! loop is still out of scope. [`crate::generated::SMELTING_TABLE`] carries the
+//! jar's remaining rows and is searched after this curated table.
 
 use crate::Certainty;
 use crate::item::ItemId;
@@ -85,6 +86,7 @@ pub fn smelting_recipes() -> &'static [SmeltingRecipe] {
 pub fn smelting(input: ItemId, meta: u8) -> Option<&'static SmeltingRecipe> {
     RECIPES
         .iter()
+        .chain(crate::generated::SMELTING_TABLE.iter())
         .find(|recipe| recipe.input == input && recipe.input_meta.is_none_or(|m| m == meta))
 }
 

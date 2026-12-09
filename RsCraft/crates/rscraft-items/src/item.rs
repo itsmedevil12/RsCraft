@@ -393,7 +393,11 @@ pub fn items() -> &'static [ItemDef] {
 
 /// Look an item up by id. Block ids are not in this table.
 pub fn item(id: ItemId) -> Option<&'static ItemDef> {
-    ITEMS.iter().find(|def| def.id == id)
+    ITEMS.iter().find(|def| def.id == id).or_else(|| {
+        crate::generated::ITEM_DEFS_ALL
+            .iter()
+            .find(|def| def.id == id)
+    })
 }
 
 /// `getMaxStackSize` for any id: 64 for block items, the table value for

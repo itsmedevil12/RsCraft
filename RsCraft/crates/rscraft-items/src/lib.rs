@@ -26,9 +26,14 @@
 //!   mirror image) and `ShapelessRecipes`, matched against a 3×3 grid.
 //! * Block drops are the unenchanted 1.8.9 tables; [`drops`] notes where
 //!   Fortune, Silk Touch, shears or metadata variants are not modelled.
-//! * Smelting is the `FurnaceRecipes` table for the items in this crate; fuel
-//!   burn times and the furnace tick loop are out of scope.
-//! * Food/hunger, armour toughness and enchantments are out of scope.
+//! * Smelting is the complete `FurnaceRecipes` table, fuel burn times are
+//!   [`fuel`], food values are [`food`] and armour defence is [`armor`].
+//! * [`data`] adds the **whole** 1.8.9 registry (198 blocks, 337 items) plus 933
+//!   crafting recipes generated from a Java probe of the jar and checked
+//!   against PrismarineJS minecraft-data. The curated tables above stay first
+//!   in every lookup, so their values are unchanged.
+//! * The furnace's inventory/tick loop, hunger drain and enchantments are out
+//!   of scope.
 //!
 //! # Uncertain values
 //!
@@ -38,21 +43,33 @@
 //! uncertain entry has a non-empty reason.
 #![forbid(unsafe_code)]
 
+pub mod armor;
 pub mod block;
 pub mod crafting;
+pub mod data;
 pub mod drops;
+pub mod food;
+pub mod fuel;
+mod generated;
 pub mod inventory;
 pub mod item;
 pub mod mining;
 pub mod smelting;
 pub mod stack;
 
+pub use armor::{ArmorEntry, armor, armors, defense_points};
 pub use block::{BlockFacts, BlockState, block, block_state, blocks};
 pub use crafting::{
     CraftingGrid, Ingredient, Recipe, ShapedRecipe, ShapelessRecipe, craft, craft_and_consume,
     craft_and_consume_within, craft_within, find_within, recipes,
 };
+pub use data::{
+    BlockEntry, ItemEntry, TableRecipe, all_blocks, all_items, block_by_name, block_entry,
+    item_by_name, item_entry, table_recipes,
+};
 pub use drops::{DropGroup, DropMeta, DropTable, WeightedDrop, block_drops, roll_drops};
+pub use food::{FoodEntry, food, foods, saturation_restored};
+pub use fuel::{FuelEntry, fuel_ticks, fuels, is_fuel};
 pub use inventory::{ARMOR_SLOTS, HOTBAR_SLOTS, Inventory, MAIN_SLOTS, TOTAL_SLOTS};
 pub use item::{ArmorSlot, ItemDef, ItemId, Tool, ToolKind, ToolTier, item, items};
 pub use mining::{break_seconds, break_ticks, can_harvest, wear_on_break};
@@ -108,9 +125,24 @@ pub fn uncertain() -> impl Iterator<Item = (&'static str, &'static str)> {
     let items = items()
         .iter()
         .filter_map(|i| i.certainty.reason().map(|reason| (i.name, reason)));
+    let full_blocks = data::BLOCK_TABLE
+        .iter()
+        .filter_map(|b| b.certainty.reason().map(|reason| (b.name, reason)));
+    let full_items = data::ITEM_TABLE
+        .iter()
+        .filter_map(|i| i.certainty.reason().map(|reason| (i.name, reason)));
+    let foods = food::FOOD_TABLE
+        .iter()
+        .filter_map(|f| f.certainty.reason().map(|reason| ("food", reason)));
     let drops = drops::uncertain();
     let smelting = smelting::uncertain();
-    blocks.chain(items).chain(drops).chain(smelting)
+    blocks
+        .chain(items)
+        .chain(full_blocks)
+        .chain(full_items)
+        .chain(foods)
+        .chain(drops)
+        .chain(smelting)
 }
 
 #[cfg(test)]

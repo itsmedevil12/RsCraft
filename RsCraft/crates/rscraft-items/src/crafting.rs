@@ -95,7 +95,7 @@ impl CraftingGrid {
         self.slots.iter().flatten().flatten().count()
     }
 
-    fn take_one(&mut self, row: usize, col: usize) {
+    pub(crate) fn take_one(&mut self, row: usize, col: usize) {
         let Some(stack) = self.get(row, col) else {
             return;
         };
@@ -204,7 +204,7 @@ impl ShapedRecipe {
         true
     }
 
-    fn consume(&self, grid: &mut CraftingGrid, found: ShapedMatch) {
+    pub(crate) fn consume(&self, grid: &mut CraftingGrid, found: ShapedMatch) {
         for recipe_row in 0..self.height {
             for recipe_col in 0..self.width {
                 if self.pattern[recipe_row * self.width + recipe_col].is_none() {
@@ -235,13 +235,13 @@ impl ShapelessRecipe {
     }
 
     /// The occupied grid cells matched to ingredients, or `None`.
-    fn matched_cells(&self, grid: &CraftingGrid) -> Option<Vec<(usize, usize)>> {
+    pub(crate) fn matched_cells(&self, grid: &CraftingGrid) -> Option<Vec<(usize, usize)>> {
         self.matched_cells_within(grid, GRID_SIZE)
     }
 
     /// Like [`Self::matched_cells`], but rejects any ingredient outside the
     /// accessible `size × size` corner.
-    fn matched_cells_within(
+    pub(crate) fn matched_cells_within(
         &self,
         grid: &CraftingGrid,
         size: usize,
@@ -278,6 +278,8 @@ impl ShapelessRecipe {
 pub enum Recipe {
     Shaped(&'static ShapedRecipe),
     Shapeless(&'static ShapelessRecipe),
+    /// A generated recipe; it can carry a metadata result.
+    Table(&'static crate::data::TableRecipe),
 }
 
 impl Recipe {
@@ -285,6 +287,7 @@ impl Recipe {
         match self {
             Self::Shaped(recipe) => recipe.matches(grid),
             Self::Shapeless(recipe) => recipe.matches(grid),
+            Self::Table(recipe) => recipe.matches(grid),
         }
     }
 
@@ -293,16 +296,23 @@ impl Recipe {
         match self {
             Self::Shaped(recipe) => recipe.find_match_within(grid, size).is_some(),
             Self::Shapeless(recipe) => recipe.matched_cells_within(grid, size).is_some(),
+            Self::Table(recipe) => recipe.matches_within(grid, size),
         }
     }
 
     /// The item this recipe produces, before consumption.
     pub fn result(&self) -> ItemStack {
-        let (item, count) = match self {
-            Self::Shaped(recipe) => recipe.result,
-            Self::Shapeless(recipe) => recipe.result,
-        };
-        ItemStack::new(item, count)
+        match self {
+            Self::Shaped(recipe) => {
+                let (item, count) = recipe.result;
+                ItemStack::new(item, count)
+            }
+            Self::Shapeless(recipe) => {
+                let (item, count) = recipe.result;
+                ItemStack::new(item, count)
+            }
+            Self::Table(recipe) => recipe.result(),
+        }
     }
 
     /// Consume one item per covered cell. Assumes the recipe matched.
@@ -320,6 +330,7 @@ impl Recipe {
                     }
                 }
             }
+            Self::Table(recipe) => recipe.consume(grid),
         }
     }
 
@@ -338,6 +349,7 @@ impl Recipe {
                     }
                 }
             }
+            Self::Table(recipe) => recipe.consume_within(grid, size),
         }
     }
 }
@@ -658,7 +670,10 @@ pub fn recipes() -> &'static [Recipe] {
 
 /// The first recipe that matches, in table order (1.8 does the same).
 pub fn find(grid: &CraftingGrid) -> Option<&'static Recipe> {
-    RECIPES.iter().find(|recipe| recipe.matches(grid))
+    RECIPES
+        .iter()
+        .chain(crate::data::TABLE_RECIPE_ENTRIES.iter())
+        .find(|recipe| recipe.matches(grid))
 }
 
 /// The first recipe that matches and fits inside a `size × size` grid.
@@ -670,6 +685,7 @@ pub fn find(grid: &CraftingGrid) -> Option<&'static Recipe> {
 pub fn find_within(grid: &CraftingGrid, size: usize) -> Option<&'static Recipe> {
     RECIPES
         .iter()
+        .chain(crate::data::TABLE_RECIPE_ENTRIES.iter())
         .find(|recipe| recipe.matches_within(grid, size))
 }
 
@@ -737,6 +753,10 @@ mod tests {
                     assert!(!shapeless.ingredients.is_empty());
                     assert!(shapeless.ingredients.len() <= GRID_SIZE * GRID_SIZE);
                     let result = recipe.result();
+                    assert!(result.count() >= 1 && result.count() <= result.max_stack_size());
+                }
+                Recipe::Table(table) => {
+                    let result = table.result();
                     assert!(result.count() >= 1 && result.count() <= result.max_stack_size());
                 }
             }

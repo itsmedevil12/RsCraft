@@ -1,0 +1,1652 @@
+#blocks	id	registry	display	item_id	item_name	stack	max_damage	max_meta	subtypes	hardness	resistance	light	opacity	harvest_tool	harvest_level	full_cube	opaque	material
+#blocks	0	minecraft:air	tile.air.name	-1	-	0	0	0	1	0.0000	0.0000	0	0	-	-1	0	1	Transparent
+#blocks	1	minecraft:stone	Stone	1	minecraft:stone	64	0	6	7	1.5000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	2	minecraft:grass	Grass Block	2	minecraft:grass	64	0	0	2	0.6000	0.6000	0	255	shovel	0	1	1	
+#blocks	3	minecraft:dirt	Dirt	3	minecraft:dirt	64	0	2	6	0.5000	0.5000	0	255	shovel	0	1	1	
+#blocks	4	minecraft:cobblestone	Cobblestone	4	minecraft:cobblestone	64	0	0	1	2.0000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	5	minecraft:planks	Wooden Planks	5	minecraft:planks	64	0	5	6	2.0000	3.0000	0	255	axe	0	1	1	
+#blocks	6	minecraft:sapling	Oak Sapling	6	minecraft:sapling	64	0	13	12	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	7	minecraft:bedrock	Bedrock	7	minecraft:bedrock	64	0	0	1	-1.0000	3600000.0000	0	255	pickaxe	0	1	1	
+#blocks	8	minecraft:flowing_water	Water	-1	-	0	0	15	16	100.0000	100.0000	0	3	-	-1	0	0	Liquid
+#blocks	9	minecraft:water	Water	-1	-	0	0	15	16	100.0000	100.0000	0	3	-	-1	0	0	Liquid
+#blocks	10	minecraft:flowing_lava	Lava	-1	-	0	0	15	16	100.0000	100.0000	15	0	-	-1	0	0	Liquid
+#blocks	11	minecraft:lava	Lava	-1	-	0	0	15	16	100.0000	100.0000	15	0	-	-1	0	0	Liquid
+#blocks	12	minecraft:sand	Sand	12	minecraft:sand	64	0	1	2	0.5000	0.5000	0	255	shovel	0	1	1	
+#blocks	13	minecraft:gravel	Gravel	13	minecraft:gravel	64	0	0	1	0.6000	0.6000	0	255	shovel	0	1	1	
+#blocks	14	minecraft:gold_ore	Gold Ore	14	minecraft:gold_ore	64	0	0	1	3.0000	3.0000	0	255	pickaxe	2	1	1	
+#blocks	15	minecraft:iron_ore	Iron Ore	15	minecraft:iron_ore	64	0	0	1	3.0000	3.0000	0	255	pickaxe	1	1	1	
+#blocks	16	minecraft:coal_ore	Coal Ore	16	minecraft:coal_ore	64	0	0	1	3.0000	3.0000	0	255	pickaxe	0	1	1	
+#blocks	17	minecraft:log	Wood	17	minecraft:log	64	0	15	16	2.0000	2.0000	0	255	axe	0	1	1	
+#blocks	18	minecraft:leaves	Leaves	18	minecraft:leaves	64	0	15	16	0.2000	0.2000	0	1	sword	0	1	1	
+#blocks	19	minecraft:sponge	Sponge	19	minecraft:sponge	64	0	1	2	0.6000	0.6000	0	255	-	-1	1	1	
+#blocks	20	minecraft:glass	Glass	20	minecraft:glass	64	0	0	1	0.3000	0.3000	0	0	-	-1	0	0	
+#blocks	21	minecraft:lapis_ore	Lapis Lazuli Ore	21	minecraft:lapis_ore	64	0	0	1	3.0000	3.0000	0	255	pickaxe	1	1	1	
+#blocks	22	minecraft:lapis_block	Lapis Lazuli Block	22	minecraft:lapis_block	64	0	0	1	3.0000	3.0000	0	255	pickaxe	1	1	1	
+#blocks	23	minecraft:dispenser	Dispenser	23	minecraft:dispenser	64	0	13	12	3.5000	3.5000	0	255	pickaxe	0	1	1	
+#blocks	24	minecraft:sandstone	Sandstone	24	minecraft:sandstone	64	0	2	3	0.8000	0.8000	0	255	pickaxe	0	1	1	
+#blocks	25	minecraft:noteblock	Note Block	25	minecraft:noteblock	64	0	0	1	0.8000	0.8000	0	255	axe	0	1	1	
+#blocks	26	minecraft:bed	Bed	-1	-	0	0	15	16	0.2000	0.2000	0	0	-	-1	0	0	
+#blocks	27	minecraft:golden_rail	Powered Rail	27	minecraft:golden_rail	64	0	13	12	0.7000	0.7000	0	0	pickaxe	0	0	0	Logic
+#blocks	28	minecraft:detector_rail	Detector Rail	28	minecraft:detector_rail	64	0	13	12	0.7000	0.7000	0	0	pickaxe	0	0	0	Logic
+#blocks	29	minecraft:sticky_piston	Sticky Piston	29	minecraft:sticky_piston	64	0	13	12	0.5000	0.5000	0	0	-	-1	0	0	
+#blocks	30	minecraft:web	Cobweb	30	minecraft:web	64	0	0	1	4.0000	4.0000	0	1	sword	0	0	0	
+#blocks	31	minecraft:tallgrass	Grass	31	minecraft:tallgrass	64	0	2	3	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	32	minecraft:deadbush	Dead Bush	32	minecraft:deadbush	64	0	0	1	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	33	minecraft:piston	Piston	33	minecraft:piston	64	0	13	12	0.5000	0.5000	0	0	-	-1	0	0	
+#blocks	34	minecraft:piston_head	Piston	-1	-	0	0	13	24	0.5000	0.5000	0	0	-	-1	0	0	
+#blocks	35	minecraft:wool	Wool	35	minecraft:wool	64	0	15	16	0.8000	0.8000	0	255	-	-1	1	1	
+#blocks	36	minecraft:piston_extension	tile.null.name	-1	-	0	0	13	12	-1.0000	0.0000	0	0	-	-1	0	0	
+#blocks	37	minecraft:yellow_flower	Flower	37	minecraft:yellow_flower	64	0	0	1	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	38	minecraft:red_flower	Flower	38	minecraft:red_flower	64	0	8	9	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	39	minecraft:brown_mushroom	Mushroom	39	minecraft:brown_mushroom	64	0	0	1	0.0000	0.0000	1	0	axe	0	0	0	Logic
+#blocks	40	minecraft:red_mushroom	Mushroom	40	minecraft:red_mushroom	64	0	0	1	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	41	minecraft:gold_block	Block of Gold	41	minecraft:gold_block	64	0	0	1	3.0000	6.0000	0	255	pickaxe	2	1	1	
+#blocks	42	minecraft:iron_block	Block of Iron	42	minecraft:iron_block	64	0	0	1	5.0000	6.0000	0	255	pickaxe	1	1	1	
+#blocks	43	minecraft:double_stone_slab	Stone Slab	-1	-	0	0	15	16	2.0000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	44	minecraft:stone_slab	Stone Slab	44	minecraft:stone_slab	64	0	15	16	2.0000	6.0000	0	255	pickaxe	0	0	0	
+#blocks	45	minecraft:brick_block	Bricks	45	minecraft:brick_block	64	0	0	1	2.0000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	46	minecraft:tnt	TNT	46	minecraft:tnt	64	0	1	2	0.0000	0.0000	0	255	-	-1	1	1	
+#blocks	47	minecraft:bookshelf	Bookshelf	47	minecraft:bookshelf	64	0	0	1	1.5000	1.5000	0	255	axe	0	1	1	
+#blocks	48	minecraft:mossy_cobblestone	Moss Stone	48	minecraft:mossy_cobblestone	64	0	0	1	2.0000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	49	minecraft:obsidian	Obsidian	49	minecraft:obsidian	64	0	0	1	50.0000	1200.0000	0	255	pickaxe	3	1	1	
+#blocks	50	minecraft:torch	Torch	50	minecraft:torch	64	0	5	5	0.0000	0.0000	14	0	-	-1	0	0	Logic
+#blocks	51	minecraft:fire	Fire	-1	-	0	0	15	3072	0.0000	0.0000	15	0	-	-1	0	0	Transparent
+#blocks	52	minecraft:mob_spawner	Monster Spawner	52	minecraft:mob_spawner	64	0	0	1	5.0000	5.0000	0	0	pickaxe	0	0	1	
+#blocks	53	minecraft:oak_stairs	Oak Wood Stairs	53	minecraft:oak_stairs	64	0	7	40	2.0000	3.0000	0	255	axe	0	0	0	
+#blocks	54	minecraft:chest	Chest	54	minecraft:chest	64	0	5	4	2.5000	2.5000	0	0	axe	0	0	0	
+#blocks	55	minecraft:redstone_wire	Redstone Dust	-1	-	0	0	15	1296	0.0000	0.0000	0	0	-	-1	0	0	Logic
+#blocks	56	minecraft:diamond_ore	Diamond Ore	56	minecraft:diamond_ore	64	0	0	1	3.0000	3.0000	0	255	pickaxe	2	1	1	
+#blocks	57	minecraft:diamond_block	Block of Diamond	57	minecraft:diamond_block	64	0	0	1	5.0000	6.0000	0	255	pickaxe	2	1	1	
+#blocks	58	minecraft:crafting_table	Crafting Table	58	minecraft:crafting_table	64	0	0	1	2.5000	2.5000	0	255	axe	0	1	1	
+#blocks	59	minecraft:wheat	Crops	-1	-	0	0	7	8	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	60	minecraft:farmland	Farmland	60	minecraft:farmland	64	0	7	8	0.6000	0.6000	0	255	shovel	0	0	0	
+#blocks	61	minecraft:furnace	Furnace	61	minecraft:furnace	64	0	5	4	3.5000	3.5000	0	255	pickaxe	0	1	1	
+#blocks	62	minecraft:lit_furnace	Furnace	62	minecraft:lit_furnace	64	0	5	4	3.5000	3.5000	13	255	pickaxe	0	1	1	
+#blocks	63	minecraft:standing_sign	Sign	-1	-	0	0	15	16	1.0000	1.0000	0	0	axe	0	0	0	
+#blocks	64	minecraft:wooden_door	Oak Door	-1	-	0	0	11	64	3.0000	3.0000	0	0	axe	0	0	0	
+#blocks	65	minecraft:ladder	Ladder	65	minecraft:ladder	64	0	5	4	0.4000	0.4000	0	0	axe	0	0	0	Logic
+#blocks	66	minecraft:rail	Rail	66	minecraft:rail	64	0	9	10	0.7000	0.7000	0	0	pickaxe	0	0	0	Logic
+#blocks	67	minecraft:stone_stairs	Cobblestone Stairs	67	minecraft:stone_stairs	64	0	7	40	2.0000	6.0000	0	255	pickaxe	0	0	0	
+#blocks	68	minecraft:wall_sign	Sign	-1	-	0	0	5	4	1.0000	1.0000	0	0	axe	0	0	0	
+#blocks	69	minecraft:lever	Lever	69	minecraft:lever	64	0	15	16	0.5000	0.5000	0	0	-	-1	0	0	Logic
+#blocks	70	minecraft:stone_pressure_plate	Stone Pressure Plate	70	minecraft:stone_pressure_plate	64	0	1	2	0.5000	0.5000	0	0	pickaxe	0	0	0	
+#blocks	71	minecraft:iron_door	Iron Door	-1	-	0	0	11	64	5.0000	5.0000	0	0	pickaxe	0	0	0	
+#blocks	72	minecraft:wooden_pressure_plate	Wooden Pressure Plate	72	minecraft:wooden_pressure_plate	64	0	1	2	0.5000	0.5000	0	0	axe	0	0	0	
+#blocks	73	minecraft:redstone_ore	Redstone Ore	73	minecraft:redstone_ore	64	0	0	1	3.0000	3.0000	0	255	pickaxe	2	1	1	
+#blocks	74	minecraft:lit_redstone_ore	Redstone Ore	-1	-	0	0	0	1	3.0000	3.0000	9	255	pickaxe	2	1	1	
+#blocks	75	minecraft:unlit_redstone_torch	Redstone Torch	-1	-	0	0	5	5	0.0000	0.0000	0	0	-	-1	0	0	Logic
+#blocks	76	minecraft:redstone_torch	Redstone Torch	76	minecraft:redstone_torch	64	0	5	5	0.0000	0.0000	7	0	-	-1	0	0	Logic
+#blocks	77	minecraft:stone_button	Button	77	minecraft:stone_button	64	0	13	12	0.5000	0.5000	0	0	-	-1	0	0	Logic
+#blocks	78	minecraft:snow_layer	Snow	78	minecraft:snow_layer	64	0	7	8	0.1000	0.1000	0	0	shovel	0	0	0	Logic
+#blocks	79	minecraft:ice	Ice	79	minecraft:ice	64	0	0	1	0.5000	0.5000	0	3	pickaxe	0	0	1	
+#blocks	80	minecraft:snow	Snow	80	minecraft:snow	64	0	0	1	0.2000	0.2000	0	255	shovel	0	1	1	
+#blocks	81	minecraft:cactus	Cactus	81	minecraft:cactus	64	0	15	16	0.4000	0.4000	0	0	-	-1	0	0	
+#blocks	82	minecraft:clay	Clay	82	minecraft:clay	64	0	0	1	0.6000	0.6000	0	255	shovel	0	1	1	
+#blocks	83	minecraft:reeds	Sugar cane	-1	-	0	0	15	16	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	84	minecraft:jukebox	Jukebox	84	minecraft:jukebox	64	0	1	2	2.0000	6.0000	0	255	axe	0	1	1	
+#blocks	85	minecraft:fence	Oak Fence	85	minecraft:fence	64	0	0	16	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	86	minecraft:pumpkin	Pumpkin	86	minecraft:pumpkin	64	0	3	4	1.0000	1.0000	0	255	axe	0	1	1	
+#blocks	87	minecraft:netherrack	Netherrack	87	minecraft:netherrack	64	0	0	1	0.4000	0.4000	0	255	pickaxe	0	1	1	
+#blocks	88	minecraft:soul_sand	Soul Sand	88	minecraft:soul_sand	64	0	0	1	0.5000	0.5000	0	255	shovel	0	1	1	
+#blocks	89	minecraft:glowstone	Glowstone	89	minecraft:glowstone	64	0	0	1	0.3000	0.3000	15	255	-	-1	1	1	
+#blocks	90	minecraft:portal	Portal	-1	-	0	0	2	2	-1.0000	0.0000	11	0	-	-1	0	0	Portal
+#blocks	91	minecraft:lit_pumpkin	Jack o'Lantern	91	minecraft:lit_pumpkin	64	0	3	4	1.0000	1.0000	15	255	axe	0	1	1	
+#blocks	92	minecraft:cake	Cake	-1	-	0	0	6	7	0.5000	0.5000	0	0	-	-1	0	0	
+#blocks	93	minecraft:unpowered_repeater	Redstone Repeater	-1	-	0	0	15	32	0.0000	0.0000	0	0	-	-1	0	0	Logic
+#blocks	94	minecraft:powered_repeater	Redstone Repeater	-1	-	0	0	15	32	0.0000	0.0000	0	0	-	-1	0	0	Logic
+#blocks	95	minecraft:stained_glass	Stained Glass	95	minecraft:stained_glass	64	0	15	16	0.3000	0.3000	0	0	-	-1	0	0	
+#blocks	96	minecraft:trapdoor	Wooden Trapdoor	96	minecraft:trapdoor	64	0	15	16	3.0000	3.0000	0	0	axe	0	0	0	
+#blocks	97	minecraft:monster_egg	Stone Monster Egg	97	minecraft:monster_egg	64	0	5	6	0.7500	0.7500	0	255	-	-1	1	1	
+#blocks	98	minecraft:stonebrick	Stone Bricks	98	minecraft:stonebrick	64	0	3	4	1.5000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	99	minecraft:brown_mushroom_block	Mushroom	99	minecraft:brown_mushroom_block	64	0	15	13	0.2000	0.2000	0	255	axe	0	1	1	
+#blocks	100	minecraft:red_mushroom_block	Mushroom	100	minecraft:red_mushroom_block	64	0	15	13	0.2000	0.2000	0	255	axe	0	1	1	
+#blocks	101	minecraft:iron_bars	Iron Bars	101	minecraft:iron_bars	64	0	0	16	5.0000	6.0000	0	0	pickaxe	0	0	0	
+#blocks	102	minecraft:glass_pane	Glass Pane	102	minecraft:glass_pane	64	0	0	16	0.3000	0.3000	0	0	-	-1	0	0	
+#blocks	103	minecraft:melon_block	Melon	103	minecraft:melon_block	64	0	0	1	1.0000	1.0000	0	255	axe	0	1	1	
+#blocks	104	minecraft:pumpkin_stem	Pumpkin Stem	-1	-	0	0	7	40	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	105	minecraft:melon_stem	Pumpkin Stem	-1	-	0	0	7	40	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	106	minecraft:vine	Vines	106	minecraft:vine	64	0	15	32	0.2000	0.2000	0	0	axe	0	0	0	Logic
+#blocks	107	minecraft:fence_gate	Oak Fence Gate	107	minecraft:fence_gate	64	0	15	32	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	108	minecraft:brick_stairs	Brick Stairs	108	minecraft:brick_stairs	64	0	7	40	2.0000	6.0000	0	255	pickaxe	0	0	0	
+#blocks	109	minecraft:stone_brick_stairs	Stone Brick Stairs	109	minecraft:stone_brick_stairs	64	0	7	40	1.5000	6.0000	0	255	pickaxe	0	0	0	
+#blocks	110	minecraft:mycelium	Mycelium	110	minecraft:mycelium	64	0	0	2	0.6000	0.6000	0	255	shovel	0	1	1	
+#blocks	111	minecraft:waterlily	Lily Pad	111	minecraft:waterlily	64	0	0	1	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	112	minecraft:nether_brick	Nether Brick	112	minecraft:nether_brick	64	0	0	1	2.0000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	113	minecraft:nether_brick_fence	Nether Brick Fence	113	minecraft:nether_brick_fence	64	0	0	16	2.0000	6.0000	0	0	pickaxe	0	0	0	
+#blocks	114	minecraft:nether_brick_stairs	Nether Brick Stairs	114	minecraft:nether_brick_stairs	64	0	7	40	2.0000	6.0000	0	255	pickaxe	0	0	0	
+#blocks	115	minecraft:nether_wart	Nether Wart	-1	-	0	0	3	4	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	116	minecraft:enchanting_table	Enchantment Table	116	minecraft:enchanting_table	64	0	0	1	5.0000	1200.0000	0	0	pickaxe	0	0	0	
+#blocks	117	minecraft:brewing_stand	Brewing Stand	-1	-	0	0	7	8	0.5000	0.5000	1	0	pickaxe	0	0	0	
+#blocks	118	minecraft:cauldron	Cauldron	-1	-	0	0	3	4	2.0000	2.0000	0	0	pickaxe	0	0	0	
+#blocks	119	minecraft:end_portal	tile.null.name	-1	-	0	0	0	1	-1.0000	3600000.0000	15	0	-	-1	0	0	Portal
+#blocks	120	minecraft:end_portal_frame	End Portal	120	minecraft:end_portal_frame	64	0	7	8	-1.0000	3600000.0000	1	0	pickaxe	0	0	1	
+#blocks	121	minecraft:end_stone	End Stone	121	minecraft:end_stone	64	0	0	1	3.0000	9.0000	0	255	pickaxe	0	1	1	
+#blocks	122	minecraft:dragon_egg	Dragon Egg	122	minecraft:dragon_egg	64	0	0	1	3.0000	9.0000	1	0	-	-1	0	0	
+#blocks	123	minecraft:redstone_lamp	Redstone Lamp	123	minecraft:redstone_lamp	64	0	0	1	0.3000	0.3000	0	255	-	-1	1	1	
+#blocks	124	minecraft:lit_redstone_lamp	Redstone Lamp	-1	-	0	0	0	1	0.3000	0.3000	15	255	-	-1	1	1	
+#blocks	125	minecraft:double_wooden_slab	Wood Slab	-1	-	0	0	5	6	2.0000	3.0000	0	255	axe	0	1	1	
+#blocks	126	minecraft:wooden_slab	Wood Slab	126	minecraft:wooden_slab	64	0	13	12	2.0000	3.0000	0	255	axe	0	0	0	
+#blocks	127	minecraft:cocoa	Cocoa	-1	-	0	0	11	12	0.2000	3.0000	0	0	axe	0	0	0	Logic
+#blocks	128	minecraft:sandstone_stairs	Sandstone Stairs	128	minecraft:sandstone_stairs	64	0	7	40	0.8000	0.8000	0	255	pickaxe	0	0	0	
+#blocks	129	minecraft:emerald_ore	Emerald Ore	129	minecraft:emerald_ore	64	0	0	1	3.0000	3.0000	0	255	pickaxe	2	1	1	
+#blocks	130	minecraft:ender_chest	Ender Chest	130	minecraft:ender_chest	64	0	5	4	22.5000	600.0000	7	0	pickaxe	0	0	0	
+#blocks	131	minecraft:tripwire_hook	Tripwire Hook	131	minecraft:tripwire_hook	64	0	15	32	0.0000	0.0000	0	0	-	-1	0	0	Logic
+#blocks	132	minecraft:tripwire	Tripwire	-1	-	0	0	15	256	0.0000	0.0000	0	0	-	-1	0	0	Logic
+#blocks	133	minecraft:emerald_block	Block of Emerald	133	minecraft:emerald_block	64	0	0	1	5.0000	6.0000	0	255	pickaxe	2	1	1	
+#blocks	134	minecraft:spruce_stairs	Spruce Wood Stairs	134	minecraft:spruce_stairs	64	0	7	40	2.0000	3.0000	0	255	axe	0	0	0	
+#blocks	135	minecraft:birch_stairs	Birch Wood Stairs	135	minecraft:birch_stairs	64	0	7	40	2.0000	3.0000	0	255	axe	0	0	0	
+#blocks	136	minecraft:jungle_stairs	Jungle Wood Stairs	136	minecraft:jungle_stairs	64	0	7	40	2.0000	3.0000	0	255	axe	0	0	0	
+#blocks	137	minecraft:command_block	Command Block	137	minecraft:command_block	64	0	1	2	-1.0000	3600000.0000	0	255	pickaxe	0	1	1	
+#blocks	138	minecraft:beacon	Beacon	138	minecraft:beacon	64	0	0	1	3.0000	3.0000	15	0	-	-1	0	0	
+#blocks	139	minecraft:cobblestone_wall	Cobblestone Wall	139	minecraft:cobblestone_wall	64	0	1	64	2.0000	6.0000	0	0	pickaxe	0	0	0	
+#blocks	140	minecraft:flower_pot	Flower Pot	-1	-	0	0	15	352	0.0000	0.0000	0	0	-	-1	0	0	Logic
+#blocks	141	minecraft:carrots	Carrots	-1	-	0	0	7	8	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	142	minecraft:potatoes	Potatoes	-1	-	0	0	7	8	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	143	minecraft:wooden_button	Button	143	minecraft:wooden_button	64	0	13	12	0.5000	0.5000	0	0	-	-1	0	0	Logic
+#blocks	144	minecraft:skull	tile.skull.skeleton.name	-1	-	0	0	13	12	1.0000	1.0000	0	0	-	-1	0	0	Logic
+#blocks	145	minecraft:anvil	Anvil	145	minecraft:anvil	64	0	11	12	5.0000	1200.0000	0	0	pickaxe	0	0	0	
+#blocks	146	minecraft:trapped_chest	Trapped Chest	146	minecraft:trapped_chest	64	0	5	4	2.5000	2.5000	0	0	axe	0	0	0	
+#blocks	147	minecraft:light_weighted_pressure_plate	Weighted Pressure Plate (Light)	147	minecraft:light_weighted_pressure_plate	64	0	15	16	0.5000	0.5000	0	0	pickaxe	0	0	0	
+#blocks	148	minecraft:heavy_weighted_pressure_plate	Weighted Pressure Plate (Heavy)	148	minecraft:heavy_weighted_pressure_plate	64	0	15	16	0.5000	0.5000	0	0	pickaxe	0	0	0	
+#blocks	149	minecraft:unpowered_comparator	Redstone Comparator	-1	-	0	0	15	16	0.0000	0.0000	0	0	-	-1	0	0	Logic
+#blocks	150	minecraft:powered_comparator	Redstone Comparator	-1	-	0	0	15	16	0.0000	0.0000	9	0	-	-1	0	0	Logic
+#blocks	151	minecraft:daylight_detector	Daylight Sensor	151	minecraft:daylight_detector	64	0	15	16	0.2000	0.2000	0	0	axe	0	0	0	
+#blocks	152	minecraft:redstone_block	Block of Redstone	152	minecraft:redstone_block	64	0	0	1	5.0000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	153	minecraft:quartz_ore	Nether Quartz Ore	153	minecraft:quartz_ore	64	0	0	1	3.0000	3.0000	0	255	pickaxe	0	1	1	
+#blocks	154	minecraft:hopper	Hopper	154	minecraft:hopper	64	0	13	10	3.0000	4.8000	0	0	pickaxe	0	0	0	
+#blocks	155	minecraft:quartz_block	Block of Quartz	155	minecraft:quartz_block	64	0	4	5	0.8000	0.8000	0	255	pickaxe	0	1	1	
+#blocks	156	minecraft:quartz_stairs	Quartz Stairs	156	minecraft:quartz_stairs	64	0	7	40	0.8000	0.8000	0	255	pickaxe	0	0	0	
+#blocks	157	minecraft:activator_rail	Activator Rail	157	minecraft:activator_rail	64	0	13	12	0.7000	0.7000	0	0	pickaxe	0	0	0	Logic
+#blocks	158	minecraft:dropper	Dropper	158	minecraft:dropper	64	0	13	12	3.5000	3.5000	0	255	pickaxe	0	1	1	
+#blocks	159	minecraft:stained_hardened_clay	Stained Clay	159	minecraft:stained_hardened_clay	64	0	15	16	1.2500	4.2000	0	255	pickaxe	0	1	1	
+#blocks	160	minecraft:stained_glass_pane	Stained Glass Pane	160	minecraft:stained_glass_pane	64	0	15	256	0.3000	0.3000	0	0	-	-1	0	0	
+#blocks	161	minecraft:leaves2	Leaves	161	minecraft:leaves2	64	0	13	8	0.2000	0.2000	0	1	sword	0	1	1	
+#blocks	162	minecraft:log2	Wood	162	minecraft:log2	64	0	13	8	2.0000	2.0000	0	255	axe	0	1	1	
+#blocks	163	minecraft:acacia_stairs	Acacia Wood Stairs	163	minecraft:acacia_stairs	64	0	7	40	2.0000	3.0000	0	255	axe	0	0	0	
+#blocks	164	minecraft:dark_oak_stairs	Dark Oak Wood Stairs	164	minecraft:dark_oak_stairs	64	0	7	40	2.0000	3.0000	0	255	axe	0	0	0	
+#blocks	165	minecraft:slime	Slime Block	165	minecraft:slime	64	0	0	1	0.0000	0.0000	0	0	-	-1	0	1	
+#blocks	166	minecraft:barrier	Barrier	166	minecraft:barrier	64	0	0	1	-1.0000	3600000.7500	0	0	-	-1	0	1	
+#blocks	167	minecraft:iron_trapdoor	Iron Trapdoor	167	minecraft:iron_trapdoor	64	0	15	16	5.0000	5.0000	0	0	pickaxe	0	0	0	
+#blocks	168	minecraft:prismarine	Prismarine	168	minecraft:prismarine	64	0	2	3	1.5000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	169	minecraft:sea_lantern	Sea Lantern	169	minecraft:sea_lantern	64	0	0	1	0.3000	0.3000	15	255	-	-1	1	1	
+#blocks	170	minecraft:hay_block	Hay Bale	170	minecraft:hay_block	64	0	8	3	0.5000	0.5000	0	255	-	-1	1	1	
+#blocks	171	minecraft:carpet	Carpet	171	minecraft:carpet	64	0	15	16	0.1000	0.1000	0	0	-	-1	0	0	Logic
+#blocks	172	minecraft:hardened_clay	Hardened Clay	172	minecraft:hardened_clay	64	0	0	1	1.2500	4.2000	0	255	pickaxe	0	1	1	
+#blocks	173	minecraft:coal_block	Block of Coal	173	minecraft:coal_block	64	0	0	1	5.0000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	174	minecraft:packed_ice	Packed Ice	174	minecraft:packed_ice	64	0	0	1	0.5000	0.5000	0	255	pickaxe	0	1	1	
+#blocks	175	minecraft:double_plant	Plant	175	minecraft:double_plant	64	0	11	48	0.0000	0.0000	0	0	axe	0	0	0	Logic
+#blocks	176	minecraft:standing_banner	White Banner	-1	-	0	0	15	16	1.0000	1.0000	0	0	axe	0	0	0	
+#blocks	177	minecraft:wall_banner	White Banner	-1	-	0	0	5	4	1.0000	1.0000	0	0	axe	0	0	0	
+#blocks	178	minecraft:daylight_detector_inverted	Daylight Sensor	-1	-	0	0	15	16	0.2000	0.2000	0	0	axe	0	0	0	
+#blocks	179	minecraft:red_sandstone	Red Sandstone	179	minecraft:red_sandstone	64	0	2	3	0.8000	0.8000	0	255	pickaxe	0	1	1	
+#blocks	180	minecraft:red_sandstone_stairs	Red Sandstone Stairs	180	minecraft:red_sandstone_stairs	64	0	7	40	0.8000	0.8000	0	255	pickaxe	0	0	0	
+#blocks	181	minecraft:double_stone_slab2	Red Sandstone Slab	-1	-	0	0	8	2	2.0000	6.0000	0	255	pickaxe	0	1	1	
+#blocks	182	minecraft:stone_slab2	Red Sandstone Slab	182	minecraft:stone_slab2	64	0	8	2	2.0000	6.0000	0	255	pickaxe	0	0	0	
+#blocks	183	minecraft:spruce_fence_gate	Spruce Fence Gate	183	minecraft:spruce_fence_gate	64	0	15	32	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	184	minecraft:birch_fence_gate	Birch Fence Gate	184	minecraft:birch_fence_gate	64	0	15	32	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	185	minecraft:jungle_fence_gate	Jungle Fence Gate	185	minecraft:jungle_fence_gate	64	0	15	32	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	186	minecraft:dark_oak_fence_gate	Dark Oak Fence Gate	186	minecraft:dark_oak_fence_gate	64	0	15	32	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	187	minecraft:acacia_fence_gate	Acacia Fence Gate	187	minecraft:acacia_fence_gate	64	0	15	32	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	188	minecraft:spruce_fence	Spruce Fence	188	minecraft:spruce_fence	64	0	0	16	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	189	minecraft:birch_fence	Birch Fence	189	minecraft:birch_fence	64	0	0	16	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	190	minecraft:jungle_fence	Jungle Fence	190	minecraft:jungle_fence	64	0	0	16	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	191	minecraft:dark_oak_fence	Dark Oak Fence	191	minecraft:dark_oak_fence	64	0	0	16	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	192	minecraft:acacia_fence	Acacia Fence	192	minecraft:acacia_fence	64	0	0	16	2.0000	3.0000	0	0	axe	0	0	0	
+#blocks	193	minecraft:spruce_door	Spruce Door	-1	-	0	0	11	64	3.0000	3.0000	0	0	axe	0	0	0	
+#blocks	194	minecraft:birch_door	Birch Door	-1	-	0	0	11	64	3.0000	3.0000	0	0	axe	0	0	0	
+#blocks	195	minecraft:jungle_door	Jungle Door	-1	-	0	0	11	64	3.0000	3.0000	0	0	axe	0	0	0	
+#blocks	196	minecraft:acacia_door	Acacia Door	-1	-	0	0	11	64	3.0000	3.0000	0	0	axe	0	0	0	
+#blocks	197	minecraft:dark_oak_door	Dark Oak Door	-1	-	0	0	11	64	3.0000	3.0000	0	0	axe	0	0	0	
+#items	id	registry	display	stack	max_damage	max_meta	subtypes	has_subtypes	tool_kind	tool_level	armor_slot	armor_points	food	hunger	saturation	wolf_food
+#items	1	minecraft:stone	Stone	64	0	6	7	1	-	-1	-	0	0	0	0.0000	0
+#items	2	minecraft:grass	Grass Block	64	0	0	2	0	-	-1	-	0	0	0	0.0000	0
+#items	3	minecraft:dirt	Dirt	64	0	2	6	1	-	-1	-	0	0	0	0.0000	0
+#items	4	minecraft:cobblestone	Cobblestone	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	5	minecraft:planks	Oak Wood Planks	64	0	5	6	1	-	-1	-	0	0	0	0.0000	0
+#items	6	minecraft:sapling	Oak Sapling	64	0	13	12	1	-	-1	-	0	0	0	0.0000	0
+#items	7	minecraft:bedrock	Bedrock	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	12	minecraft:sand	Sand	64	0	1	2	1	-	-1	-	0	0	0	0.0000	0
+#items	13	minecraft:gravel	Gravel	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	14	minecraft:gold_ore	Gold Ore	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	15	minecraft:iron_ore	Iron Ore	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	16	minecraft:coal_ore	Coal Ore	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	17	minecraft:log	Oak Wood	64	0	15	16	1	-	-1	-	0	0	0	0.0000	0
+#items	18	minecraft:leaves	Oak Leaves	64	0	15	16	1	-	-1	-	0	0	0	0.0000	0
+#items	19	minecraft:sponge	Sponge	64	0	1	2	1	-	-1	-	0	0	0	0.0000	0
+#items	20	minecraft:glass	Glass	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	21	minecraft:lapis_ore	Lapis Lazuli Ore	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	22	minecraft:lapis_block	Lapis Lazuli Block	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	23	minecraft:dispenser	Dispenser	64	0	13	12	0	-	-1	-	0	0	0	0.0000	0
+#items	24	minecraft:sandstone	Sandstone	64	0	2	3	1	-	-1	-	0	0	0	0.0000	0
+#items	25	minecraft:noteblock	Note Block	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	27	minecraft:golden_rail	Powered Rail	64	0	13	12	0	-	-1	-	0	0	0	0.0000	0
+#items	28	minecraft:detector_rail	Detector Rail	64	0	13	12	0	-	-1	-	0	0	0	0.0000	0
+#items	29	minecraft:sticky_piston	Sticky Piston	64	0	13	12	0	-	-1	-	0	0	0	0.0000	0
+#items	30	minecraft:web	Cobweb	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	31	minecraft:tallgrass	Shrub	64	0	2	3	1	-	-1	-	0	0	0	0.0000	0
+#items	32	minecraft:deadbush	Dead Bush	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	33	minecraft:piston	Piston	64	0	13	12	0	-	-1	-	0	0	0	0.0000	0
+#items	35	minecraft:wool	Wool	64	0	15	16	1	-	-1	-	0	0	0	0.0000	0
+#items	37	minecraft:yellow_flower	Dandelion	64	0	0	1	1	-	-1	-	0	0	0	0.0000	0
+#items	38	minecraft:red_flower	Poppy	64	0	8	9	1	-	-1	-	0	0	0	0.0000	0
+#items	39	minecraft:brown_mushroom	Mushroom	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	40	minecraft:red_mushroom	Mushroom	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	41	minecraft:gold_block	Block of Gold	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	42	minecraft:iron_block	Block of Iron	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	44	minecraft:stone_slab	Stone Slab	64	0	15	16	1	-	-1	-	0	0	0	0.0000	0
+#items	45	minecraft:brick_block	Bricks	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	46	minecraft:tnt	TNT	64	0	1	2	0	-	-1	-	0	0	0	0.0000	0
+#items	47	minecraft:bookshelf	Bookshelf	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	48	minecraft:mossy_cobblestone	Moss Stone	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	49	minecraft:obsidian	Obsidian	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	50	minecraft:torch	Torch	64	0	5	5	0	-	-1	-	0	0	0	0.0000	0
+#items	52	minecraft:mob_spawner	Monster Spawner	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	53	minecraft:oak_stairs	Oak Wood Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	54	minecraft:chest	Chest	64	0	5	4	0	-	-1	-	0	0	0	0.0000	0
+#items	56	minecraft:diamond_ore	Diamond Ore	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	57	minecraft:diamond_block	Block of Diamond	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	58	minecraft:crafting_table	Crafting Table	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	60	minecraft:farmland	Farmland	64	0	7	8	0	-	-1	-	0	0	0	0.0000	0
+#items	61	minecraft:furnace	Furnace	64	0	5	4	0	-	-1	-	0	0	0	0.0000	0
+#items	62	minecraft:lit_furnace	Furnace	64	0	5	4	0	-	-1	-	0	0	0	0.0000	0
+#items	65	minecraft:ladder	Ladder	64	0	5	4	0	-	-1	-	0	0	0	0.0000	0
+#items	66	minecraft:rail	Rail	64	0	9	10	0	-	-1	-	0	0	0	0.0000	0
+#items	67	minecraft:stone_stairs	Cobblestone Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	69	minecraft:lever	Lever	64	0	15	16	0	-	-1	-	0	0	0	0.0000	0
+#items	70	minecraft:stone_pressure_plate	Stone Pressure Plate	64	0	1	2	0	-	-1	-	0	0	0	0.0000	0
+#items	72	minecraft:wooden_pressure_plate	Wooden Pressure Plate	64	0	1	2	0	-	-1	-	0	0	0	0.0000	0
+#items	73	minecraft:redstone_ore	Redstone Ore	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	76	minecraft:redstone_torch	Redstone Torch	64	0	5	5	0	-	-1	-	0	0	0	0.0000	0
+#items	77	minecraft:stone_button	Button	64	0	13	12	0	-	-1	-	0	0	0	0.0000	0
+#items	78	minecraft:snow_layer	Snow	64	0	7	8	1	-	-1	-	0	0	0	0.0000	0
+#items	79	minecraft:ice	Ice	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	80	minecraft:snow	Snow	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	81	minecraft:cactus	Cactus	64	0	15	16	0	-	-1	-	0	0	0	0.0000	0
+#items	82	minecraft:clay	Clay	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	84	minecraft:jukebox	Jukebox	64	0	1	2	0	-	-1	-	0	0	0	0.0000	0
+#items	85	minecraft:fence	Oak Fence	64	0	0	16	0	-	-1	-	0	0	0	0.0000	0
+#items	86	minecraft:pumpkin	Pumpkin	64	0	3	4	0	-	-1	-	0	0	0	0.0000	0
+#items	87	minecraft:netherrack	Netherrack	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	88	minecraft:soul_sand	Soul Sand	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	89	minecraft:glowstone	Glowstone	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	91	minecraft:lit_pumpkin	Jack o'Lantern	64	0	3	4	0	-	-1	-	0	0	0	0.0000	0
+#items	95	minecraft:stained_glass	White Stained Glass	64	0	15	16	1	-	-1	-	0	0	0	0.0000	0
+#items	96	minecraft:trapdoor	Wooden Trapdoor	64	0	15	16	0	-	-1	-	0	0	0	0.0000	0
+#items	97	minecraft:monster_egg	Stone Monster Egg	64	0	5	6	1	-	-1	-	0	0	0	0.0000	0
+#items	98	minecraft:stonebrick	Stone Bricks	64	0	3	4	1	-	-1	-	0	0	0	0.0000	0
+#items	99	minecraft:brown_mushroom_block	Mushroom	64	0	15	13	0	-	-1	-	0	0	0	0.0000	0
+#items	100	minecraft:red_mushroom_block	Mushroom	64	0	15	13	0	-	-1	-	0	0	0	0.0000	0
+#items	101	minecraft:iron_bars	Iron Bars	64	0	0	16	0	-	-1	-	0	0	0	0.0000	0
+#items	102	minecraft:glass_pane	Glass Pane	64	0	0	16	0	-	-1	-	0	0	0	0.0000	0
+#items	103	minecraft:melon_block	Melon	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	106	minecraft:vine	Vines	64	0	15	32	0	-	-1	-	0	0	0	0.0000	0
+#items	107	minecraft:fence_gate	Oak Fence Gate	64	0	15	32	0	-	-1	-	0	0	0	0.0000	0
+#items	108	minecraft:brick_stairs	Brick Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	109	minecraft:stone_brick_stairs	Stone Brick Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	110	minecraft:mycelium	Mycelium	64	0	0	2	0	-	-1	-	0	0	0	0.0000	0
+#items	111	minecraft:waterlily	Lily Pad	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	112	minecraft:nether_brick	Nether Brick	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	113	minecraft:nether_brick_fence	Nether Brick Fence	64	0	0	16	0	-	-1	-	0	0	0	0.0000	0
+#items	114	minecraft:nether_brick_stairs	Nether Brick Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	116	minecraft:enchanting_table	Enchantment Table	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	120	minecraft:end_portal_frame	End Portal	64	0	7	8	0	-	-1	-	0	0	0	0.0000	0
+#items	121	minecraft:end_stone	End Stone	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	122	minecraft:dragon_egg	Dragon Egg	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	123	minecraft:redstone_lamp	Redstone Lamp	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	126	minecraft:wooden_slab	Oak Wood Slab	64	0	13	12	1	-	-1	-	0	0	0	0.0000	0
+#items	128	minecraft:sandstone_stairs	Sandstone Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	129	minecraft:emerald_ore	Emerald Ore	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	130	minecraft:ender_chest	Ender Chest	64	0	5	4	0	-	-1	-	0	0	0	0.0000	0
+#items	131	minecraft:tripwire_hook	Tripwire Hook	64	0	15	32	0	-	-1	-	0	0	0	0.0000	0
+#items	133	minecraft:emerald_block	Block of Emerald	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	134	minecraft:spruce_stairs	Spruce Wood Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	135	minecraft:birch_stairs	Birch Wood Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	136	minecraft:jungle_stairs	Jungle Wood Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	137	minecraft:command_block	Command Block	64	0	1	2	0	-	-1	-	0	0	0	0.0000	0
+#items	138	minecraft:beacon	Beacon	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	139	minecraft:cobblestone_wall	Cobblestone Wall	64	0	1	64	1	-	-1	-	0	0	0	0.0000	0
+#items	143	minecraft:wooden_button	Button	64	0	13	12	0	-	-1	-	0	0	0	0.0000	0
+#items	145	minecraft:anvil	Anvil	64	0	11	12	1	-	-1	-	0	0	0	0.0000	0
+#items	146	minecraft:trapped_chest	Trapped Chest	64	0	5	4	0	-	-1	-	0	0	0	0.0000	0
+#items	147	minecraft:light_weighted_pressure_plate	Weighted Pressure Plate (Light)	64	0	15	16	0	-	-1	-	0	0	0	0.0000	0
+#items	148	minecraft:heavy_weighted_pressure_plate	Weighted Pressure Plate (Heavy)	64	0	15	16	0	-	-1	-	0	0	0	0.0000	0
+#items	151	minecraft:daylight_detector	Daylight Sensor	64	0	15	16	0	-	-1	-	0	0	0	0.0000	0
+#items	152	minecraft:redstone_block	Block of Redstone	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	153	minecraft:quartz_ore	Nether Quartz Ore	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	154	minecraft:hopper	Hopper	64	0	13	10	0	-	-1	-	0	0	0	0.0000	0
+#items	155	minecraft:quartz_block	Block of Quartz	64	0	4	5	1	-	-1	-	0	0	0	0.0000	0
+#items	156	minecraft:quartz_stairs	Quartz Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	157	minecraft:activator_rail	Activator Rail	64	0	13	12	0	-	-1	-	0	0	0	0.0000	0
+#items	158	minecraft:dropper	Dropper	64	0	13	12	0	-	-1	-	0	0	0	0.0000	0
+#items	159	minecraft:stained_hardened_clay	White Stained Clay	64	0	15	16	1	-	-1	-	0	0	0	0.0000	0
+#items	160	minecraft:stained_glass_pane	White Stained Glass Pane	64	0	15	256	1	-	-1	-	0	0	0	0.0000	0
+#items	161	minecraft:leaves2	Acacia Leaves	64	0	13	8	1	-	-1	-	0	0	0	0.0000	0
+#items	162	minecraft:log2	Acacia Wood	64	0	13	8	1	-	-1	-	0	0	0	0.0000	0
+#items	163	minecraft:acacia_stairs	Acacia Wood Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	164	minecraft:dark_oak_stairs	Dark Oak Wood Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	165	minecraft:slime	Slime Block	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	166	minecraft:barrier	Barrier	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	167	minecraft:iron_trapdoor	Iron Trapdoor	64	0	15	16	0	-	-1	-	0	0	0	0.0000	0
+#items	168	minecraft:prismarine	Prismarine	64	0	2	3	1	-	-1	-	0	0	0	0.0000	0
+#items	169	minecraft:sea_lantern	Sea Lantern	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	170	minecraft:hay_block	Hay Bale	64	0	8	3	0	-	-1	-	0	0	0	0.0000	0
+#items	171	minecraft:carpet	Carpet	64	0	15	16	1	-	-1	-	0	0	0	0.0000	0
+#items	172	minecraft:hardened_clay	Hardened Clay	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	173	minecraft:coal_block	Block of Coal	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	174	minecraft:packed_ice	Packed Ice	64	0	0	1	0	-	-1	-	0	0	0	0.0000	0
+#items	175	minecraft:double_plant	Sunflower	64	0	11	48	1	-	-1	-	0	0	0	0.0000	0
+#items	179	minecraft:red_sandstone	Red Sandstone	64	0	2	3	1	-	-1	-	0	0	0	0.0000	0
+#items	180	minecraft:red_sandstone_stairs	Red Sandstone Stairs	64	0	7	40	0	-	-1	-	0	0	0	0.0000	0
+#items	182	minecraft:stone_slab2	Red Sandstone Slab	64	0	8	2	1	-	-1	-	0	0	0	0.0000	0
+#items	183	minecraft:spruce_fence_gate	Spruce Fence Gate	64	0	15	32	0	-	-1	-	0	0	0	0.0000	0
+#items	184	minecraft:birch_fence_gate	Birch Fence Gate	64	0	15	32	0	-	-1	-	0	0	0	0.0000	0
+#items	185	minecraft:jungle_fence_gate	Jungle Fence Gate	64	0	15	32	0	-	-1	-	0	0	0	0.0000	0
+#items	186	minecraft:dark_oak_fence_gate	Dark Oak Fence Gate	64	0	15	32	0	-	-1	-	0	0	0	0.0000	0
+#items	187	minecraft:acacia_fence_gate	Acacia Fence Gate	64	0	15	32	0	-	-1	-	0	0	0	0.0000	0
+#items	188	minecraft:spruce_fence	Spruce Fence	64	0	0	16	0	-	-1	-	0	0	0	0.0000	0
+#items	189	minecraft:birch_fence	Birch Fence	64	0	0	16	0	-	-1	-	0	0	0	0.0000	0
+#items	190	minecraft:jungle_fence	Jungle Fence	64	0	0	16	0	-	-1	-	0	0	0	0.0000	0
+#items	191	minecraft:dark_oak_fence	Dark Oak Fence	64	0	0	16	0	-	-1	-	0	0	0	0.0000	0
+#items	192	minecraft:acacia_fence	Acacia Fence	64	0	0	16	0	-	-1	-	0	0	0	0.0000	0
+#items	256	minecraft:iron_shovel	Iron Shovel	1	250	0	0	0	shovel	2	-	0	0	0	0.0000	0
+#items	257	minecraft:iron_pickaxe	Iron Pickaxe	1	250	0	0	0	pickaxe	2	-	0	0	0	0.0000	0
+#items	258	minecraft:iron_axe	Iron Axe	1	250	0	0	0	axe	2	-	0	0	0	0.0000	0
+#items	259	minecraft:flint_and_steel	Flint and Steel	1	64	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	260	minecraft:apple	Apple	64	0	0	0	0	-	-1	-	0	1	4	0.3000	0
+#items	261	minecraft:bow	Bow	1	384	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	262	minecraft:arrow	Arrow	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	263	minecraft:coal	Coal	64	0	0	0	1	-	-1	-	0	0	0	0.0000	0
+#items	264	minecraft:diamond	Diamond	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	265	minecraft:iron_ingot	Iron Ingot	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	266	minecraft:gold_ingot	Gold Ingot	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	267	minecraft:iron_sword	Iron Sword	1	250	0	0	0	sword	2	-	0	0	0	0.0000	0
+#items	268	minecraft:wooden_sword	Wooden Sword	1	59	0	0	0	sword	0	-	0	0	0	0.0000	0
+#items	269	minecraft:wooden_shovel	Wooden Shovel	1	59	0	0	0	shovel	0	-	0	0	0	0.0000	0
+#items	270	minecraft:wooden_pickaxe	Wooden Pickaxe	1	59	0	0	0	pickaxe	0	-	0	0	0	0.0000	0
+#items	271	minecraft:wooden_axe	Wooden Axe	1	59	0	0	0	axe	0	-	0	0	0	0.0000	0
+#items	272	minecraft:stone_sword	Stone Sword	1	131	0	0	0	sword	1	-	0	0	0	0.0000	0
+#items	273	minecraft:stone_shovel	Stone Shovel	1	131	0	0	0	shovel	1	-	0	0	0	0.0000	0
+#items	274	minecraft:stone_pickaxe	Stone Pickaxe	1	131	0	0	0	pickaxe	1	-	0	0	0	0.0000	0
+#items	275	minecraft:stone_axe	Stone Axe	1	131	0	0	0	axe	1	-	0	0	0	0.0000	0
+#items	276	minecraft:diamond_sword	Diamond Sword	1	1561	0	0	0	sword	3	-	0	0	0	0.0000	0
+#items	277	minecraft:diamond_shovel	Diamond Shovel	1	1561	0	0	0	shovel	3	-	0	0	0	0.0000	0
+#items	278	minecraft:diamond_pickaxe	Diamond Pickaxe	1	1561	0	0	0	pickaxe	3	-	0	0	0	0.0000	0
+#items	279	minecraft:diamond_axe	Diamond Axe	1	1561	0	0	0	axe	3	-	0	0	0	0.0000	0
+#items	280	minecraft:stick	Stick	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	281	minecraft:bowl	Bowl	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	282	minecraft:mushroom_stew	Mushroom Stew	1	0	0	0	0	-	-1	-	0	1	6	0.6000	0
+#items	283	minecraft:golden_sword	Golden Sword	1	32	0	0	0	sword	0	-	0	0	0	0.0000	0
+#items	284	minecraft:golden_shovel	Golden Shovel	1	32	0	0	0	shovel	0	-	0	0	0	0.0000	0
+#items	285	minecraft:golden_pickaxe	Golden Pickaxe	1	32	0	0	0	pickaxe	0	-	0	0	0	0.0000	0
+#items	286	minecraft:golden_axe	Golden Axe	1	32	0	0	0	axe	0	-	0	0	0	0.0000	0
+#items	287	minecraft:string	String	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	288	minecraft:feather	Feather	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	289	minecraft:gunpowder	Gunpowder	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	290	minecraft:wooden_hoe	Wooden Hoe	1	59	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	291	minecraft:stone_hoe	Stone Hoe	1	131	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	292	minecraft:iron_hoe	Iron Hoe	1	250	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	293	minecraft:diamond_hoe	Diamond Hoe	1	1561	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	294	minecraft:golden_hoe	Golden Hoe	1	32	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	295	minecraft:wheat_seeds	Seeds	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	296	minecraft:wheat	Wheat	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	297	minecraft:bread	Bread	64	0	0	0	0	-	-1	-	0	1	5	0.6000	0
+#items	298	minecraft:leather_helmet	Leather Cap	1	55	0	0	0	-	-1	helmet	1	0	0	0.0000	0
+#items	299	minecraft:leather_chestplate	Leather Tunic	1	80	0	0	0	-	-1	chestplate	3	0	0	0.0000	0
+#items	300	minecraft:leather_leggings	Leather Pants	1	75	0	0	0	-	-1	leggings	2	0	0	0.0000	0
+#items	301	minecraft:leather_boots	Leather Boots	1	65	0	0	0	-	-1	boots	1	0	0	0.0000	0
+#items	302	minecraft:chainmail_helmet	Chain Helmet	1	165	0	0	0	-	-1	helmet	2	0	0	0.0000	0
+#items	303	minecraft:chainmail_chestplate	Chain Chestplate	1	240	0	0	0	-	-1	chestplate	5	0	0	0.0000	0
+#items	304	minecraft:chainmail_leggings	Chain Leggings	1	225	0	0	0	-	-1	leggings	4	0	0	0.0000	0
+#items	305	minecraft:chainmail_boots	Chain Boots	1	195	0	0	0	-	-1	boots	1	0	0	0.0000	0
+#items	306	minecraft:iron_helmet	Iron Helmet	1	165	0	0	0	-	-1	helmet	2	0	0	0.0000	0
+#items	307	minecraft:iron_chestplate	Iron Chestplate	1	240	0	0	0	-	-1	chestplate	6	0	0	0.0000	0
+#items	308	minecraft:iron_leggings	Iron Leggings	1	225	0	0	0	-	-1	leggings	5	0	0	0.0000	0
+#items	309	minecraft:iron_boots	Iron Boots	1	195	0	0	0	-	-1	boots	2	0	0	0.0000	0
+#items	310	minecraft:diamond_helmet	Diamond Helmet	1	363	0	0	0	-	-1	helmet	3	0	0	0.0000	0
+#items	311	minecraft:diamond_chestplate	Diamond Chestplate	1	528	0	0	0	-	-1	chestplate	8	0	0	0.0000	0
+#items	312	minecraft:diamond_leggings	Diamond Leggings	1	495	0	0	0	-	-1	leggings	6	0	0	0.0000	0
+#items	313	minecraft:diamond_boots	Diamond Boots	1	429	0	0	0	-	-1	boots	3	0	0	0.0000	0
+#items	314	minecraft:golden_helmet	Golden Helmet	1	77	0	0	0	-	-1	helmet	2	0	0	0.0000	0
+#items	315	minecraft:golden_chestplate	Golden Chestplate	1	112	0	0	0	-	-1	chestplate	5	0	0	0.0000	0
+#items	316	minecraft:golden_leggings	Golden Leggings	1	105	0	0	0	-	-1	leggings	3	0	0	0.0000	0
+#items	317	minecraft:golden_boots	Golden Boots	1	91	0	0	0	-	-1	boots	1	0	0	0.0000	0
+#items	318	minecraft:flint	Flint	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	319	minecraft:porkchop	Raw Porkchop	64	0	0	0	0	-	-1	-	0	1	3	0.3000	1
+#items	320	minecraft:cooked_porkchop	Cooked Porkchop	64	0	0	0	0	-	-1	-	0	1	8	0.8000	1
+#items	321	minecraft:painting	Painting	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	322	minecraft:golden_apple	Golden Apple	64	0	0	0	1	-	-1	-	0	1	4	1.2000	0
+#items	323	minecraft:sign	Sign	16	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	324	minecraft:wooden_door	Oak Door	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	325	minecraft:bucket	Bucket	16	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	326	minecraft:water_bucket	Water Bucket	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	327	minecraft:lava_bucket	Lava Bucket	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	328	minecraft:minecart	Minecart	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	329	minecraft:saddle	Saddle	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	330	minecraft:iron_door	Iron Door	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	331	minecraft:redstone	Redstone	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	332	minecraft:snowball	Snowball	16	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	333	minecraft:boat	Boat	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	334	minecraft:leather	Leather	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	335	minecraft:milk_bucket	Milk	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	336	minecraft:brick	Brick	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	337	minecraft:clay_ball	Clay	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	338	minecraft:reeds	Sugar Canes	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	339	minecraft:paper	Paper	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	340	minecraft:book	Book	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	341	minecraft:slime_ball	Slimeball	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	342	minecraft:chest_minecart	Minecart with Chest	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	343	minecraft:furnace_minecart	Minecart with Furnace	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	344	minecraft:egg	Egg	16	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	345	minecraft:compass	Compass	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	346	minecraft:fishing_rod	Fishing Rod	1	64	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	347	minecraft:clock	Clock	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	348	minecraft:glowstone_dust	Glowstone Dust	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	349	minecraft:fish	Raw Fish	64	0	0	0	1	-	-1	-	0	1	2	0.1000	0
+#items	350	minecraft:cooked_fish	Cooked Fish	64	0	0	0	1	-	-1	-	0	1	5	0.6000	0
+#items	351	minecraft:dye	Ink Sac	64	0	0	0	1	-	-1	-	0	0	0	0.0000	0
+#items	352	minecraft:bone	Bone	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	353	minecraft:sugar	Sugar	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	354	minecraft:cake	Cake	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	355	minecraft:bed	Bed	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	356	minecraft:repeater	Redstone Repeater	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	357	minecraft:cookie	Cookie	64	0	0	0	0	-	-1	-	0	1	2	0.1000	0
+#items	358	minecraft:filled_map	Map	64	0	0	0	1	-	-1	-	0	0	0	0.0000	0
+#items	359	minecraft:shears	Shears	1	238	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	360	minecraft:melon	Melon	64	0	0	0	0	-	-1	-	0	1	2	0.3000	0
+#items	361	minecraft:pumpkin_seeds	Pumpkin Seeds	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	362	minecraft:melon_seeds	Melon Seeds	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	363	minecraft:beef	Raw Beef	64	0	0	0	0	-	-1	-	0	1	3	0.3000	1
+#items	364	minecraft:cooked_beef	Steak	64	0	0	0	0	-	-1	-	0	1	8	0.8000	1
+#items	365	minecraft:chicken	Raw Chicken	64	0	0	0	0	-	-1	-	0	1	2	0.3000	1
+#items	366	minecraft:cooked_chicken	Cooked Chicken	64	0	0	0	0	-	-1	-	0	1	6	0.6000	1
+#items	367	minecraft:rotten_flesh	Rotten Flesh	64	0	0	0	0	-	-1	-	0	1	4	0.1000	1
+#items	368	minecraft:ender_pearl	Ender Pearl	16	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	369	minecraft:blaze_rod	Blaze Rod	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	370	minecraft:ghast_tear	Ghast Tear	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	371	minecraft:gold_nugget	Gold Nugget	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	372	minecraft:nether_wart	Nether Wart	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	373	minecraft:potion	Water Bottle	1	0	0	0	1	-	-1	-	0	0	0	0.0000	0
+#items	374	minecraft:glass_bottle	Glass Bottle	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	375	minecraft:spider_eye	Spider Eye	64	0	0	0	0	-	-1	-	0	1	2	0.8000	0
+#items	376	minecraft:fermented_spider_eye	Fermented Spider Eye	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	377	minecraft:blaze_powder	Blaze Powder	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	378	minecraft:magma_cream	Magma Cream	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	379	minecraft:brewing_stand	Brewing Stand	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	380	minecraft:cauldron	Cauldron	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	381	minecraft:ender_eye	Eye of Ender	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	382	minecraft:speckled_melon	Glistering Melon	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	383	minecraft:spawn_egg	Spawn	64	0	0	0	1	-	-1	-	0	0	0	0.0000	0
+#items	384	minecraft:experience_bottle	Bottle o' Enchanting	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	385	minecraft:fire_charge	Fire Charge	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	386	minecraft:writable_book	Book and Quill	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	387	minecraft:written_book	Written Book	16	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	388	minecraft:emerald	Emerald	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	389	minecraft:item_frame	Item Frame	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	390	minecraft:flower_pot	Flower Pot	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	391	minecraft:carrot	Carrot	64	0	0	0	0	-	-1	-	0	1	3	0.6000	0
+#items	392	minecraft:potato	Potato	64	0	0	0	0	-	-1	-	0	1	1	0.3000	0
+#items	393	minecraft:baked_potato	Baked Potato	64	0	0	0	0	-	-1	-	0	1	5	0.6000	0
+#items	394	minecraft:poisonous_potato	Poisonous Potato	64	0	0	0	0	-	-1	-	0	1	2	0.3000	0
+#items	395	minecraft:map	Empty Map	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	396	minecraft:golden_carrot	Golden Carrot	64	0	0	0	0	-	-1	-	0	1	6	1.2000	0
+#items	397	minecraft:skull	Skeleton Skull	64	0	0	0	1	-	-1	-	0	0	0	0.0000	0
+#items	398	minecraft:carrot_on_a_stick	Carrot on a Stick	1	25	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	399	minecraft:nether_star	Nether Star	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	400	minecraft:pumpkin_pie	Pumpkin Pie	64	0	0	0	0	-	-1	-	0	1	8	0.3000	0
+#items	401	minecraft:fireworks	Firework Rocket	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	402	minecraft:firework_charge	Firework Star	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	403	minecraft:enchanted_book	Enchanted Book	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	404	minecraft:comparator	Redstone Comparator	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	405	minecraft:netherbrick	Nether Brick	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	406	minecraft:quartz	Nether Quartz	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	407	minecraft:tnt_minecart	Minecart with TNT	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	408	minecraft:hopper_minecart	Minecart with Hopper	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	409	minecraft:prismarine_shard	Prismarine Shard	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	410	minecraft:prismarine_crystals	Prismarine Crystals	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	411	minecraft:rabbit	Raw Rabbit	64	0	0	0	0	-	-1	-	0	1	3	0.3000	1
+#items	412	minecraft:cooked_rabbit	Cooked Rabbit	64	0	0	0	0	-	-1	-	0	1	5	0.6000	1
+#items	413	minecraft:rabbit_stew	Rabbit Stew	1	0	0	0	0	-	-1	-	0	1	10	0.6000	0
+#items	414	minecraft:rabbit_foot	Rabbit's Foot	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	415	minecraft:rabbit_hide	Rabbit Hide	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	416	minecraft:armor_stand	Armor Stand	16	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	417	minecraft:iron_horse_armor	Iron Horse Armor	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	418	minecraft:golden_horse_armor	Gold Horse Armor	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	419	minecraft:diamond_horse_armor	Diamond Horse Armor	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	420	minecraft:lead	Lead	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	421	minecraft:name_tag	Name Tag	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	422	minecraft:command_block_minecart	Minecart with Command Block	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	423	minecraft:mutton	Raw Mutton	64	0	0	0	0	-	-1	-	0	1	2	0.3000	1
+#items	424	minecraft:cooked_mutton	Cooked Mutton	64	0	0	0	0	-	-1	-	0	1	6	0.8000	1
+#items	425	minecraft:banner	Black Banner	16	0	15	16	1	-	-1	-	0	0	0	0.0000	0
+#items	427	minecraft:spruce_door	Spruce Door	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	428	minecraft:birch_door	Birch Door	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	429	minecraft:jungle_door	Jungle Door	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	430	minecraft:acacia_door	Acacia Door	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	431	minecraft:dark_oak_door	Dark Oak Door	64	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2256	minecraft:record_13	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2257	minecraft:record_cat	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2258	minecraft:record_blocks	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2259	minecraft:record_chirp	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2260	minecraft:record_far	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2261	minecraft:record_mall	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2262	minecraft:record_mellohi	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2263	minecraft:record_stal	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2264	minecraft:record_strad	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2265	minecraft:record_ward	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2266	minecraft:record_11	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#items	2267	minecraft:record_wait	Music Disc	1	0	0	0	0	-	-1	-	0	0	0	0.0000	0
+#smelting	input_id	input_meta	output_id	output_meta	count	xp
+#smelting	82	32767	172	0	1	0.0000
+#smelting	423	32767	424	0	1	0.0000
+#smelting	81	32767	351	2	1	0.0000
+#smelting	16	32767	263	0	1	0.0000
+#smelting	19	1	19	0	1	0.0000
+#smelting	392	32767	393	0	1	0.0000
+#smelting	87	32767	405	0	1	0.0000
+#smelting	365	32767	366	0	1	0.0000
+#smelting	349	0	350	0	1	0.0000
+#smelting	319	32767	320	0	1	0.0000
+#smelting	411	32767	412	0	1	0.0000
+#smelting	12	32767	20	0	1	0.0000
+#smelting	56	32767	264	0	1	0.0000
+#smelting	129	32767	388	0	1	0.0000
+#smelting	15	32767	265	0	1	0.0000
+#smelting	4	32767	1	0	1	0.0000
+#smelting	349	1	350	1	1	0.0000
+#smelting	363	32767	364	0	1	0.0000
+#smelting	337	32767	336	0	1	0.0000
+#smelting	17	32767	263	1	1	0.0000
+#smelting	153	32767	406	0	1	0.0000
+#smelting	98	0	98	2	1	0.0000
+#smelting	73	32767	331	0	1	0.0000
+#smelting	162	32767	263	1	1	0.0000
+#smelting	21	32767	351	4	1	0.0000
+#smelting	14	32767	266	0	1	0.0000
+#fuel	id	meta	burn_ticks
+#fuel	5	0	300
+#fuel	5	1	300
+#fuel	5	2	300
+#fuel	5	3	300
+#fuel	5	4	300
+#fuel	5	5	300
+#fuel	5	6	300
+#fuel	5	7	300
+#fuel	5	8	300
+#fuel	5	9	300
+#fuel	5	10	300
+#fuel	5	11	300
+#fuel	5	12	300
+#fuel	5	13	300
+#fuel	5	14	300
+#fuel	5	15	300
+#fuel	6	0	100
+#fuel	6	1	100
+#fuel	6	2	100
+#fuel	6	3	100
+#fuel	6	4	100
+#fuel	6	5	100
+#fuel	6	6	100
+#fuel	6	7	100
+#fuel	6	8	100
+#fuel	6	9	100
+#fuel	6	10	100
+#fuel	6	11	100
+#fuel	6	12	100
+#fuel	6	13	100
+#fuel	6	14	100
+#fuel	6	15	100
+#fuel	17	0	300
+#fuel	17	1	300
+#fuel	17	2	300
+#fuel	17	3	300
+#fuel	17	4	300
+#fuel	17	5	300
+#fuel	17	6	300
+#fuel	17	7	300
+#fuel	17	8	300
+#fuel	17	9	300
+#fuel	17	10	300
+#fuel	17	11	300
+#fuel	17	12	300
+#fuel	17	13	300
+#fuel	17	14	300
+#fuel	17	15	300
+#fuel	25	0	300
+#fuel	25	1	300
+#fuel	25	2	300
+#fuel	25	3	300
+#fuel	25	4	300
+#fuel	25	5	300
+#fuel	25	6	300
+#fuel	25	7	300
+#fuel	25	8	300
+#fuel	25	9	300
+#fuel	25	10	300
+#fuel	25	11	300
+#fuel	25	12	300
+#fuel	25	13	300
+#fuel	25	14	300
+#fuel	25	15	300
+#fuel	47	0	300
+#fuel	47	1	300
+#fuel	47	2	300
+#fuel	47	3	300
+#fuel	47	4	300
+#fuel	47	5	300
+#fuel	47	6	300
+#fuel	47	7	300
+#fuel	47	8	300
+#fuel	47	9	300
+#fuel	47	10	300
+#fuel	47	11	300
+#fuel	47	12	300
+#fuel	47	13	300
+#fuel	47	14	300
+#fuel	47	15	300
+#fuel	53	0	300
+#fuel	53	1	300
+#fuel	53	2	300
+#fuel	53	3	300
+#fuel	53	4	300
+#fuel	53	5	300
+#fuel	53	6	300
+#fuel	53	7	300
+#fuel	53	8	300
+#fuel	53	9	300
+#fuel	53	10	300
+#fuel	53	11	300
+#fuel	53	12	300
+#fuel	53	13	300
+#fuel	53	14	300
+#fuel	53	15	300
+#fuel	54	0	300
+#fuel	54	1	300
+#fuel	54	2	300
+#fuel	54	3	300
+#fuel	54	4	300
+#fuel	54	5	300
+#fuel	54	6	300
+#fuel	54	7	300
+#fuel	54	8	300
+#fuel	54	9	300
+#fuel	54	10	300
+#fuel	54	11	300
+#fuel	54	12	300
+#fuel	54	13	300
+#fuel	54	14	300
+#fuel	54	15	300
+#fuel	58	0	300
+#fuel	58	1	300
+#fuel	58	2	300
+#fuel	58	3	300
+#fuel	58	4	300
+#fuel	58	5	300
+#fuel	58	6	300
+#fuel	58	7	300
+#fuel	58	8	300
+#fuel	58	9	300
+#fuel	58	10	300
+#fuel	58	11	300
+#fuel	58	12	300
+#fuel	58	13	300
+#fuel	58	14	300
+#fuel	58	15	300
+#fuel	72	0	300
+#fuel	72	1	300
+#fuel	72	2	300
+#fuel	72	3	300
+#fuel	72	4	300
+#fuel	72	5	300
+#fuel	72	6	300
+#fuel	72	7	300
+#fuel	72	8	300
+#fuel	72	9	300
+#fuel	72	10	300
+#fuel	72	11	300
+#fuel	72	12	300
+#fuel	72	13	300
+#fuel	72	14	300
+#fuel	72	15	300
+#fuel	84	0	300
+#fuel	84	1	300
+#fuel	84	2	300
+#fuel	84	3	300
+#fuel	84	4	300
+#fuel	84	5	300
+#fuel	84	6	300
+#fuel	84	7	300
+#fuel	84	8	300
+#fuel	84	9	300
+#fuel	84	10	300
+#fuel	84	11	300
+#fuel	84	12	300
+#fuel	84	13	300
+#fuel	84	14	300
+#fuel	84	15	300
+#fuel	85	0	300
+#fuel	85	1	300
+#fuel	85	2	300
+#fuel	85	3	300
+#fuel	85	4	300
+#fuel	85	5	300
+#fuel	85	6	300
+#fuel	85	7	300
+#fuel	85	8	300
+#fuel	85	9	300
+#fuel	85	10	300
+#fuel	85	11	300
+#fuel	85	12	300
+#fuel	85	13	300
+#fuel	85	14	300
+#fuel	85	15	300
+#fuel	96	0	300
+#fuel	96	1	300
+#fuel	96	2	300
+#fuel	96	3	300
+#fuel	96	4	300
+#fuel	96	5	300
+#fuel	96	6	300
+#fuel	96	7	300
+#fuel	96	8	300
+#fuel	96	9	300
+#fuel	96	10	300
+#fuel	96	11	300
+#fuel	96	12	300
+#fuel	96	13	300
+#fuel	96	14	300
+#fuel	96	15	300
+#fuel	99	0	300
+#fuel	99	1	300
+#fuel	99	2	300
+#fuel	99	3	300
+#fuel	99	4	300
+#fuel	99	5	300
+#fuel	99	6	300
+#fuel	99	7	300
+#fuel	99	8	300
+#fuel	99	9	300
+#fuel	99	10	300
+#fuel	99	11	300
+#fuel	99	12	300
+#fuel	99	13	300
+#fuel	99	14	300
+#fuel	99	15	300
+#fuel	100	0	300
+#fuel	100	1	300
+#fuel	100	2	300
+#fuel	100	3	300
+#fuel	100	4	300
+#fuel	100	5	300
+#fuel	100	6	300
+#fuel	100	7	300
+#fuel	100	8	300
+#fuel	100	9	300
+#fuel	100	10	300
+#fuel	100	11	300
+#fuel	100	12	300
+#fuel	100	13	300
+#fuel	100	14	300
+#fuel	100	15	300
+#fuel	107	0	300
+#fuel	107	1	300
+#fuel	107	2	300
+#fuel	107	3	300
+#fuel	107	4	300
+#fuel	107	5	300
+#fuel	107	6	300
+#fuel	107	7	300
+#fuel	107	8	300
+#fuel	107	9	300
+#fuel	107	10	300
+#fuel	107	11	300
+#fuel	107	12	300
+#fuel	107	13	300
+#fuel	107	14	300
+#fuel	107	15	300
+#fuel	126	0	150
+#fuel	126	1	150
+#fuel	126	2	150
+#fuel	126	3	150
+#fuel	126	4	150
+#fuel	126	5	150
+#fuel	126	6	150
+#fuel	126	7	150
+#fuel	126	8	150
+#fuel	126	9	150
+#fuel	126	10	150
+#fuel	126	11	150
+#fuel	126	12	150
+#fuel	126	13	150
+#fuel	126	14	150
+#fuel	126	15	150
+#fuel	134	0	300
+#fuel	134	1	300
+#fuel	134	2	300
+#fuel	134	3	300
+#fuel	134	4	300
+#fuel	134	5	300
+#fuel	134	6	300
+#fuel	134	7	300
+#fuel	134	8	300
+#fuel	134	9	300
+#fuel	134	10	300
+#fuel	134	11	300
+#fuel	134	12	300
+#fuel	134	13	300
+#fuel	134	14	300
+#fuel	134	15	300
+#fuel	135	0	300
+#fuel	135	1	300
+#fuel	135	2	300
+#fuel	135	3	300
+#fuel	135	4	300
+#fuel	135	5	300
+#fuel	135	6	300
+#fuel	135	7	300
+#fuel	135	8	300
+#fuel	135	9	300
+#fuel	135	10	300
+#fuel	135	11	300
+#fuel	135	12	300
+#fuel	135	13	300
+#fuel	135	14	300
+#fuel	135	15	300
+#fuel	136	0	300
+#fuel	136	1	300
+#fuel	136	2	300
+#fuel	136	3	300
+#fuel	136	4	300
+#fuel	136	5	300
+#fuel	136	6	300
+#fuel	136	7	300
+#fuel	136	8	300
+#fuel	136	9	300
+#fuel	136	10	300
+#fuel	136	11	300
+#fuel	136	12	300
+#fuel	136	13	300
+#fuel	136	14	300
+#fuel	136	15	300
+#fuel	146	0	300
+#fuel	146	1	300
+#fuel	146	2	300
+#fuel	146	3	300
+#fuel	146	4	300
+#fuel	146	5	300
+#fuel	146	6	300
+#fuel	146	7	300
+#fuel	146	8	300
+#fuel	146	9	300
+#fuel	146	10	300
+#fuel	146	11	300
+#fuel	146	12	300
+#fuel	146	13	300
+#fuel	146	14	300
+#fuel	146	15	300
+#fuel	151	0	300
+#fuel	151	1	300
+#fuel	151	2	300
+#fuel	151	3	300
+#fuel	151	4	300
+#fuel	151	5	300
+#fuel	151	6	300
+#fuel	151	7	300
+#fuel	151	8	300
+#fuel	151	9	300
+#fuel	151	10	300
+#fuel	151	11	300
+#fuel	151	12	300
+#fuel	151	13	300
+#fuel	151	14	300
+#fuel	151	15	300
+#fuel	162	0	300
+#fuel	162	1	300
+#fuel	162	2	300
+#fuel	162	3	300
+#fuel	162	4	300
+#fuel	162	5	300
+#fuel	162	6	300
+#fuel	162	7	300
+#fuel	162	8	300
+#fuel	162	9	300
+#fuel	162	10	300
+#fuel	162	11	300
+#fuel	162	12	300
+#fuel	162	13	300
+#fuel	162	14	300
+#fuel	162	15	300
+#fuel	163	0	300
+#fuel	163	1	300
+#fuel	163	2	300
+#fuel	163	3	300
+#fuel	163	4	300
+#fuel	163	5	300
+#fuel	163	6	300
+#fuel	163	7	300
+#fuel	163	8	300
+#fuel	163	9	300
+#fuel	163	10	300
+#fuel	163	11	300
+#fuel	163	12	300
+#fuel	163	13	300
+#fuel	163	14	300
+#fuel	163	15	300
+#fuel	164	0	300
+#fuel	164	1	300
+#fuel	164	2	300
+#fuel	164	3	300
+#fuel	164	4	300
+#fuel	164	5	300
+#fuel	164	6	300
+#fuel	164	7	300
+#fuel	164	8	300
+#fuel	164	9	300
+#fuel	164	10	300
+#fuel	164	11	300
+#fuel	164	12	300
+#fuel	164	13	300
+#fuel	164	14	300
+#fuel	164	15	300
+#fuel	173	0	16000
+#fuel	173	1	16000
+#fuel	173	2	16000
+#fuel	173	3	16000
+#fuel	173	4	16000
+#fuel	173	5	16000
+#fuel	173	6	16000
+#fuel	173	7	16000
+#fuel	173	8	16000
+#fuel	173	9	16000
+#fuel	173	10	16000
+#fuel	173	11	16000
+#fuel	173	12	16000
+#fuel	173	13	16000
+#fuel	173	14	16000
+#fuel	173	15	16000
+#fuel	183	0	300
+#fuel	183	1	300
+#fuel	183	2	300
+#fuel	183	3	300
+#fuel	183	4	300
+#fuel	183	5	300
+#fuel	183	6	300
+#fuel	183	7	300
+#fuel	183	8	300
+#fuel	183	9	300
+#fuel	183	10	300
+#fuel	183	11	300
+#fuel	183	12	300
+#fuel	183	13	300
+#fuel	183	14	300
+#fuel	183	15	300
+#fuel	184	0	300
+#fuel	184	1	300
+#fuel	184	2	300
+#fuel	184	3	300
+#fuel	184	4	300
+#fuel	184	5	300
+#fuel	184	6	300
+#fuel	184	7	300
+#fuel	184	8	300
+#fuel	184	9	300
+#fuel	184	10	300
+#fuel	184	11	300
+#fuel	184	12	300
+#fuel	184	13	300
+#fuel	184	14	300
+#fuel	184	15	300
+#fuel	185	0	300
+#fuel	185	1	300
+#fuel	185	2	300
+#fuel	185	3	300
+#fuel	185	4	300
+#fuel	185	5	300
+#fuel	185	6	300
+#fuel	185	7	300
+#fuel	185	8	300
+#fuel	185	9	300
+#fuel	185	10	300
+#fuel	185	11	300
+#fuel	185	12	300
+#fuel	185	13	300
+#fuel	185	14	300
+#fuel	185	15	300
+#fuel	186	0	300
+#fuel	186	1	300
+#fuel	186	2	300
+#fuel	186	3	300
+#fuel	186	4	300
+#fuel	186	5	300
+#fuel	186	6	300
+#fuel	186	7	300
+#fuel	186	8	300
+#fuel	186	9	300
+#fuel	186	10	300
+#fuel	186	11	300
+#fuel	186	12	300
+#fuel	186	13	300
+#fuel	186	14	300
+#fuel	186	15	300
+#fuel	187	0	300
+#fuel	187	1	300
+#fuel	187	2	300
+#fuel	187	3	300
+#fuel	187	4	300
+#fuel	187	5	300
+#fuel	187	6	300
+#fuel	187	7	300
+#fuel	187	8	300
+#fuel	187	9	300
+#fuel	187	10	300
+#fuel	187	11	300
+#fuel	187	12	300
+#fuel	187	13	300
+#fuel	187	14	300
+#fuel	187	15	300
+#fuel	188	0	300
+#fuel	188	1	300
+#fuel	188	2	300
+#fuel	188	3	300
+#fuel	188	4	300
+#fuel	188	5	300
+#fuel	188	6	300
+#fuel	188	7	300
+#fuel	188	8	300
+#fuel	188	9	300
+#fuel	188	10	300
+#fuel	188	11	300
+#fuel	188	12	300
+#fuel	188	13	300
+#fuel	188	14	300
+#fuel	188	15	300
+#fuel	189	0	300
+#fuel	189	1	300
+#fuel	189	2	300
+#fuel	189	3	300
+#fuel	189	4	300
+#fuel	189	5	300
+#fuel	189	6	300
+#fuel	189	7	300
+#fuel	189	8	300
+#fuel	189	9	300
+#fuel	189	10	300
+#fuel	189	11	300
+#fuel	189	12	300
+#fuel	189	13	300
+#fuel	189	14	300
+#fuel	189	15	300
+#fuel	190	0	300
+#fuel	190	1	300
+#fuel	190	2	300
+#fuel	190	3	300
+#fuel	190	4	300
+#fuel	190	5	300
+#fuel	190	6	300
+#fuel	190	7	300
+#fuel	190	8	300
+#fuel	190	9	300
+#fuel	190	10	300
+#fuel	190	11	300
+#fuel	190	12	300
+#fuel	190	13	300
+#fuel	190	14	300
+#fuel	190	15	300
+#fuel	191	0	300
+#fuel	191	1	300
+#fuel	191	2	300
+#fuel	191	3	300
+#fuel	191	4	300
+#fuel	191	5	300
+#fuel	191	6	300
+#fuel	191	7	300
+#fuel	191	8	300
+#fuel	191	9	300
+#fuel	191	10	300
+#fuel	191	11	300
+#fuel	191	12	300
+#fuel	191	13	300
+#fuel	191	14	300
+#fuel	191	15	300
+#fuel	192	0	300
+#fuel	192	1	300
+#fuel	192	2	300
+#fuel	192	3	300
+#fuel	192	4	300
+#fuel	192	5	300
+#fuel	192	6	300
+#fuel	192	7	300
+#fuel	192	8	300
+#fuel	192	9	300
+#fuel	192	10	300
+#fuel	192	11	300
+#fuel	192	12	300
+#fuel	192	13	300
+#fuel	192	14	300
+#fuel	192	15	300
+#fuel	263	0	1600
+#fuel	263	1	1600
+#fuel	263	2	1600
+#fuel	263	3	1600
+#fuel	263	4	1600
+#fuel	263	5	1600
+#fuel	263	6	1600
+#fuel	263	7	1600
+#fuel	263	8	1600
+#fuel	263	9	1600
+#fuel	263	10	1600
+#fuel	263	11	1600
+#fuel	263	12	1600
+#fuel	263	13	1600
+#fuel	263	14	1600
+#fuel	263	15	1600
+#fuel	268	0	200
+#fuel	268	1	200
+#fuel	268	2	200
+#fuel	268	3	200
+#fuel	268	4	200
+#fuel	268	5	200
+#fuel	268	6	200
+#fuel	268	7	200
+#fuel	268	8	200
+#fuel	268	9	200
+#fuel	268	10	200
+#fuel	268	11	200
+#fuel	268	12	200
+#fuel	268	13	200
+#fuel	268	14	200
+#fuel	268	15	200
+#fuel	269	0	200
+#fuel	269	1	200
+#fuel	269	2	200
+#fuel	269	3	200
+#fuel	269	4	200
+#fuel	269	5	200
+#fuel	269	6	200
+#fuel	269	7	200
+#fuel	269	8	200
+#fuel	269	9	200
+#fuel	269	10	200
+#fuel	269	11	200
+#fuel	269	12	200
+#fuel	269	13	200
+#fuel	269	14	200
+#fuel	269	15	200
+#fuel	270	0	200
+#fuel	270	1	200
+#fuel	270	2	200
+#fuel	270	3	200
+#fuel	270	4	200
+#fuel	270	5	200
+#fuel	270	6	200
+#fuel	270	7	200
+#fuel	270	8	200
+#fuel	270	9	200
+#fuel	270	10	200
+#fuel	270	11	200
+#fuel	270	12	200
+#fuel	270	13	200
+#fuel	270	14	200
+#fuel	270	15	200
+#fuel	271	0	200
+#fuel	271	1	200
+#fuel	271	2	200
+#fuel	271	3	200
+#fuel	271	4	200
+#fuel	271	5	200
+#fuel	271	6	200
+#fuel	271	7	200
+#fuel	271	8	200
+#fuel	271	9	200
+#fuel	271	10	200
+#fuel	271	11	200
+#fuel	271	12	200
+#fuel	271	13	200
+#fuel	271	14	200
+#fuel	271	15	200
+#fuel	280	0	100
+#fuel	280	1	100
+#fuel	280	2	100
+#fuel	280	3	100
+#fuel	280	4	100
+#fuel	280	5	100
+#fuel	280	6	100
+#fuel	280	7	100
+#fuel	280	8	100
+#fuel	280	9	100
+#fuel	280	10	100
+#fuel	280	11	100
+#fuel	280	12	100
+#fuel	280	13	100
+#fuel	280	14	100
+#fuel	280	15	100
+#fuel	290	0	200
+#fuel	290	1	200
+#fuel	290	2	200
+#fuel	290	3	200
+#fuel	290	4	200
+#fuel	290	5	200
+#fuel	290	6	200
+#fuel	290	7	200
+#fuel	290	8	200
+#fuel	290	9	200
+#fuel	290	10	200
+#fuel	290	11	200
+#fuel	290	12	200
+#fuel	290	13	200
+#fuel	290	14	200
+#fuel	290	15	200
+#fuel	327	0	20000
+#fuel	327	1	20000
+#fuel	327	2	20000
+#fuel	327	3	20000
+#fuel	327	4	20000
+#fuel	327	5	20000
+#fuel	327	6	20000
+#fuel	327	7	20000
+#fuel	327	8	20000
+#fuel	327	9	20000
+#fuel	327	10	20000
+#fuel	327	11	20000
+#fuel	327	12	20000
+#fuel	327	13	20000
+#fuel	327	14	20000
+#fuel	327	15	20000
+#fuel	369	0	2400
+#fuel	369	1	2400
+#fuel	369	2	2400
+#fuel	369	3	2400
+#fuel	369	4	2400
+#fuel	369	5	2400
+#fuel	369	6	2400
+#fuel	369	7	2400
+#fuel	369	8	2400
+#fuel	369	9	2400
+#fuel	369	10	2400
+#fuel	369	11	2400
+#fuel	369	12	2400
+#fuel	369	13	2400
+#fuel	369	14	2400
+#fuel	369	15	2400
+#fuel	425	0	300
+#fuel	425	1	300
+#fuel	425	2	300
+#fuel	425	3	300
+#fuel	425	4	300
+#fuel	425	5	300
+#fuel	425	6	300
+#fuel	425	7	300
+#fuel	425	8	300
+#fuel	425	9	300
+#fuel	425	10	300
+#fuel	425	11	300
+#fuel	425	12	300
+#fuel	425	13	300
+#fuel	425	14	300
+#fuel	425	15	300
+#recipes	index	output_id	output_meta	count	width	height	class
+#recipes	0	270	0	1	9	9	ShapedRecipes
+#recipes	1	274	0	1	9	9	ShapedRecipes
+#recipes	2	257	0	1	9	9	ShapedRecipes
+#recipes	3	278	0	1	9	9	ShapedRecipes
+#recipes	4	285	0	1	9	9	ShapedRecipes
+#recipes	5	261	0	1	9	9	ShapedRecipes
+#recipes	6	41	0	1	9	9	ShapedRecipes
+#recipes	7	42	0	1	9	9	ShapedRecipes
+#recipes	8	57	0	1	9	9	ShapedRecipes
+#recipes	9	133	0	1	9	9	ShapedRecipes
+#recipes	10	22	0	1	9	9	ShapedRecipes
+#recipes	11	152	0	1	9	9	ShapedRecipes
+#recipes	12	173	0	1	9	9	ShapedRecipes
+#recipes	13	170	0	1	9	9	ShapedRecipes
+#recipes	14	165	0	1	9	9	ShapedRecipes
+#recipes	15	266	0	1	9	9	ShapedRecipes
+#recipes	16	413	0	1	9	9	ShapedRecipes
+#recipes	17	413	0	1	9	9	ShapedRecipes
+#recipes	18	103	0	1	9	9	ShapedRecipes
+#recipes	19	54	0	1	9	9	ShapedRecipes
+#recipes	20	130	0	1	9	9	ShapedRecipes
+#recipes	21	61	0	1	9	9	ShapedRecipes
+#recipes	22	123	0	1	9	9	ShapedRecipes
+#recipes	23	138	0	1	9	9	ShapedRecipes
+#recipes	24	168	1	1	9	9	ShapedRecipes
+#recipes	25	168	2	1	9	9	ShapedRecipes
+#recipes	26	169	0	1	9	9	ShapedRecipes
+#recipes	27	299	0	1	9	9	ShapedRecipes
+#recipes	28	300	0	1	9	9	ShapedRecipes
+#recipes	29	307	0	1	9	9	ShapedRecipes
+#recipes	30	308	0	1	9	9	ShapedRecipes
+#recipes	31	311	0	1	9	9	ShapedRecipes
+#recipes	32	312	0	1	9	9	ShapedRecipes
+#recipes	33	315	0	1	9	9	ShapedRecipes
+#recipes	34	316	0	1	9	9	ShapedRecipes
+#recipes	35	159	15	8	9	9	ShapedRecipes
+#recipes	36	95	15	8	9	9	ShapedRecipes
+#recipes	37	159	14	8	9	9	ShapedRecipes
+#recipes	38	95	14	8	9	9	ShapedRecipes
+#recipes	39	159	13	8	9	9	ShapedRecipes
+#recipes	40	95	13	8	9	9	ShapedRecipes
+#recipes	41	159	12	8	9	9	ShapedRecipes
+#recipes	42	95	12	8	9	9	ShapedRecipes
+#recipes	43	159	11	8	9	9	ShapedRecipes
+#recipes	44	95	11	8	9	9	ShapedRecipes
+#recipes	45	159	10	8	9	9	ShapedRecipes
+#recipes	46	95	10	8	9	9	ShapedRecipes
+#recipes	47	159	9	8	9	9	ShapedRecipes
+#recipes	48	95	9	8	9	9	ShapedRecipes
+#recipes	49	159	8	8	9	9	ShapedRecipes
+#recipes	50	95	8	8	9	9	ShapedRecipes
+#recipes	51	159	7	8	9	9	ShapedRecipes
+#recipes	52	95	7	8	9	9	ShapedRecipes
+#recipes	53	159	6	8	9	9	ShapedRecipes
+#recipes	54	95	6	8	9	9	ShapedRecipes
+#recipes	55	159	5	8	9	9	ShapedRecipes
+#recipes	56	95	5	8	9	9	ShapedRecipes
+#recipes	57	159	4	8	9	9	ShapedRecipes
+#recipes	58	95	4	8	9	9	ShapedRecipes
+#recipes	59	159	3	8	9	9	ShapedRecipes
+#recipes	60	95	3	8	9	9	ShapedRecipes
+#recipes	61	159	2	8	9	9	ShapedRecipes
+#recipes	62	95	2	8	9	9	ShapedRecipes
+#recipes	63	159	1	8	9	9	ShapedRecipes
+#recipes	64	95	1	8	9	9	ShapedRecipes
+#recipes	65	159	0	8	9	9	ShapedRecipes
+#recipes	66	95	0	8	9	9	ShapedRecipes
+#recipes	67	395	0	0	9	9	RecipesMapExtending
+#recipes	68	425	15	1	9	9	ShapedRecipes
+#recipes	69	425	14	1	9	9	ShapedRecipes
+#recipes	70	425	13	1	9	9	ShapedRecipes
+#recipes	71	425	12	1	9	9	ShapedRecipes
+#recipes	72	425	11	1	9	9	ShapedRecipes
+#recipes	73	425	10	1	9	9	ShapedRecipes
+#recipes	74	425	9	1	9	9	ShapedRecipes
+#recipes	75	425	8	1	9	9	ShapedRecipes
+#recipes	76	425	7	1	9	9	ShapedRecipes
+#recipes	77	425	6	1	9	9	ShapedRecipes
+#recipes	78	425	5	1	9	9	ShapedRecipes
+#recipes	79	425	4	1	9	9	ShapedRecipes
+#recipes	80	425	3	1	9	9	ShapedRecipes
+#recipes	81	425	2	1	9	9	ShapedRecipes
+#recipes	82	425	1	1	9	9	ShapedRecipes
+#recipes	83	425	0	1	9	9	ShapedRecipes
+#recipes	84	84	0	1	9	9	ShapedRecipes
+#recipes	85	420	0	2	9	9	ShapedRecipes
+#recipes	86	25	0	1	9	9	ShapedRecipes
+#recipes	87	47	0	1	9	9	ShapedRecipes
+#recipes	88	46	0	1	9	9	ShapedRecipes
+#recipes	89	65	0	3	9	9	ShapedRecipes
+#recipes	90	323	0	3	9	9	ShapedRecipes
+#recipes	91	354	0	1	9	9	ShapedRecipes
+#recipes	92	66	0	16	9	9	ShapedRecipes
+#recipes	93	27	0	6	9	9	ShapedRecipes
+#recipes	94	157	0	6	9	9	ShapedRecipes
+#recipes	95	28	0	6	9	9	ShapedRecipes
+#recipes	96	380	0	1	9	9	ShapedRecipes
+#recipes	97	53	0	4	9	9	ShapedRecipes
+#recipes	98	135	0	4	9	9	ShapedRecipes
+#recipes	99	134	0	4	9	9	ShapedRecipes
+#recipes	100	136	0	4	9	9	ShapedRecipes
+#recipes	101	163	0	4	9	9	ShapedRecipes
+#recipes	102	164	0	4	9	9	ShapedRecipes
+#recipes	103	346	0	1	9	9	ShapedRecipes
+#recipes	104	67	0	4	9	9	ShapedRecipes
+#recipes	105	108	0	4	9	9	ShapedRecipes
+#recipes	106	109	0	4	9	9	ShapedRecipes
+#recipes	107	114	0	4	9	9	ShapedRecipes
+#recipes	108	128	0	4	9	9	ShapedRecipes
+#recipes	109	180	0	4	9	9	ShapedRecipes
+#recipes	110	156	0	4	9	9	ShapedRecipes
+#recipes	111	321	0	1	9	9	ShapedRecipes
+#recipes	112	389	0	1	9	9	ShapedRecipes
+#recipes	113	322	0	1	9	9	ShapedRecipes
+#recipes	114	322	1	1	9	9	ShapedRecipes
+#recipes	115	396	0	1	9	9	ShapedRecipes
+#recipes	116	382	0	1	9	9	ShapedRecipes
+#recipes	117	404	0	1	9	9	ShapedRecipes
+#recipes	118	347	0	1	9	9	ShapedRecipes
+#recipes	119	345	0	1	9	9	ShapedRecipes
+#recipes	120	395	0	1	9	9	ShapedRecipes
+#recipes	121	23	0	1	9	9	ShapedRecipes
+#recipes	122	158	0	1	9	9	ShapedRecipes
+#recipes	123	33	0	1	9	9	ShapedRecipes
+#recipes	124	116	0	1	9	9	ShapedRecipes
+#recipes	125	145	0	1	9	9	ShapedRecipes
+#recipes	126	151	0	1	9	9	ShapedRecipes
+#recipes	127	154	0	1	9	9	ShapedRecipes
+#recipes	128	416	0	1	9	9	ShapedRecipes
+#recipes	129	271	0	1	6	6	ShapedRecipes
+#recipes	130	290	0	1	6	6	ShapedRecipes
+#recipes	131	275	0	1	6	6	ShapedRecipes
+#recipes	132	291	0	1	6	6	ShapedRecipes
+#recipes	133	258	0	1	6	6	ShapedRecipes
+#recipes	134	292	0	1	6	6	ShapedRecipes
+#recipes	135	279	0	1	6	6	ShapedRecipes
+#recipes	136	293	0	1	6	6	ShapedRecipes
+#recipes	137	286	0	1	6	6	ShapedRecipes
+#recipes	138	294	0	1	6	6	ShapedRecipes
+#recipes	139	101	0	16	6	6	ShapedRecipes
+#recipes	140	102	0	16	6	6	ShapedRecipes
+#recipes	141	298	0	1	6	6	ShapedRecipes
+#recipes	142	301	0	1	6	6	ShapedRecipes
+#recipes	143	306	0	1	6	6	ShapedRecipes
+#recipes	144	309	0	1	6	6	ShapedRecipes
+#recipes	145	310	0	1	6	6	ShapedRecipes
+#recipes	146	313	0	1	6	6	ShapedRecipes
+#recipes	147	314	0	1	6	6	ShapedRecipes
+#recipes	148	317	0	1	6	6	ShapedRecipes
+#recipes	149	160	0	16	6	6	ShapedRecipes
+#recipes	150	160	1	16	6	6	ShapedRecipes
+#recipes	151	160	2	16	6	6	ShapedRecipes
+#recipes	152	160	3	16	6	6	ShapedRecipes
+#recipes	153	160	4	16	6	6	ShapedRecipes
+#recipes	154	160	5	16	6	6	ShapedRecipes
+#recipes	155	160	6	16	6	6	ShapedRecipes
+#recipes	156	160	7	16	6	6	ShapedRecipes
+#recipes	157	160	8	16	6	6	ShapedRecipes
+#recipes	158	160	9	16	6	6	ShapedRecipes
+#recipes	159	160	10	16	6	6	ShapedRecipes
+#recipes	160	160	11	16	6	6	ShapedRecipes
+#recipes	161	160	12	16	6	6	ShapedRecipes
+#recipes	162	160	13	16	6	6	ShapedRecipes
+#recipes	163	160	14	16	6	6	ShapedRecipes
+#recipes	164	160	15	16	6	6	ShapedRecipes
+#recipes	165	85	0	3	6	6	ShapedRecipes
+#recipes	166	189	0	3	6	6	ShapedRecipes
+#recipes	167	188	0	3	6	6	ShapedRecipes
+#recipes	168	190	0	3	6	6	ShapedRecipes
+#recipes	169	192	0	3	6	6	ShapedRecipes
+#recipes	170	191	0	3	6	6	ShapedRecipes
+#recipes	171	139	0	6	6	6	ShapedRecipes
+#recipes	172	139	1	6	6	6	ShapedRecipes
+#recipes	173	113	0	6	6	6	ShapedRecipes
+#recipes	174	107	0	1	6	6	ShapedRecipes
+#recipes	175	184	0	1	6	6	ShapedRecipes
+#recipes	176	183	0	1	6	6	ShapedRecipes
+#recipes	177	185	0	1	6	6	ShapedRecipes
+#recipes	178	187	0	1	6	6	ShapedRecipes
+#recipes	179	186	0	1	6	6	ShapedRecipes
+#recipes	180	324	0	3	6	6	ShapedRecipes
+#recipes	181	427	0	3	6	6	ShapedRecipes
+#recipes	182	428	0	3	6	6	ShapedRecipes
+#recipes	183	429	0	3	6	6	ShapedRecipes
+#recipes	184	430	0	3	6	6	ShapedRecipes
+#recipes	185	431	0	3	6	6	ShapedRecipes
+#recipes	186	96	0	2	6	6	ShapedRecipes
+#recipes	187	330	0	3	6	6	ShapedRecipes
+#recipes	188	281	0	4	6	6	ShapedRecipes
+#recipes	189	374	0	3	6	6	ShapedRecipes
+#recipes	190	328	0	1	6	6	ShapedRecipes
+#recipes	191	379	0	1	6	6	ShapedRecipes
+#recipes	192	333	0	1	6	6	ShapedRecipes
+#recipes	193	325	0	1	6	6	ShapedRecipes
+#recipes	194	390	0	1	6	6	ShapedRecipes
+#recipes	195	356	0	1	6	6	ShapedRecipes
+#recipes	196	355	0	1	6	6	ShapedRecipes
+#recipes	197	359	0	1	4	4	ShapedRecipes
+#recipes	198	58	0	1	4	4	ShapedRecipes
+#recipes	199	24	0	1	4	4	ShapedRecipes
+#recipes	200	179	0	1	4	4	ShapedRecipes
+#recipes	201	24	2	4	4	4	ShapedRecipes
+#recipes	202	179	2	4	4	4	ShapedRecipes
+#recipes	203	98	0	4	4	4	ShapedRecipes
+#recipes	204	112	0	1	4	4	ShapedRecipes
+#recipes	205	1	3	2	4	4	ShapedRecipes
+#recipes	206	3	1	4	4	4	ShapedRecipes
+#recipes	207	1	4	4	4	4	ShapedRecipes
+#recipes	208	1	2	4	4	4	ShapedRecipes
+#recipes	209	1	6	4	4	4	ShapedRecipes
+#recipes	210	168	0	1	4	4	ShapedRecipes
+#recipes	211	80	0	1	4	4	ShapedRecipes
+#recipes	212	82	0	1	4	4	ShapedRecipes
+#recipes	213	45	0	1	4	4	ShapedRecipes
+#recipes	214	89	0	1	4	4	ShapedRecipes
+#recipes	215	155	0	1	4	4	ShapedRecipes
+#recipes	216	35	0	1	4	4	ShapedRecipes
+#recipes	217	167	0	1	4	4	ShapedRecipes
+#recipes	218	398	0	1	4	4	ShapedRecipes
+#recipes	219	334	0	1	4	4	ShapedRecipes
+#recipes	220	269	0	1	3	3	ShapedRecipes
+#recipes	221	273	0	1	3	3	ShapedRecipes
+#recipes	222	256	0	1	3	3	ShapedRecipes
+#recipes	223	277	0	1	3	3	ShapedRecipes
+#recipes	224	284	0	1	3	3	ShapedRecipes
+#recipes	225	268	0	1	3	3	ShapedRecipes
+#recipes	226	272	0	1	3	3	ShapedRecipes
+#recipes	227	267	0	1	3	3	ShapedRecipes
+#recipes	228	276	0	1	3	3	ShapedRecipes
+#recipes	229	283	0	1	3	3	ShapedRecipes
+#recipes	230	262	0	4	3	3	ShapedRecipes
+#recipes	231	357	0	8	3	3	ShapedRecipes
+#recipes	232	339	0	3	3	3	ShapedRecipes
+#recipes	233	78	0	6	3	3	ShapedRecipes
+#recipes	234	44	3	6	3	3	ShapedRecipes
+#recipes	235	44	0	6	3	3	ShapedRecipes
+#recipes	236	44	1	6	3	3	ShapedRecipes
+#recipes	237	44	4	6	3	3	ShapedRecipes
+#recipes	238	44	5	6	3	3	ShapedRecipes
+#recipes	239	44	6	6	3	3	ShapedRecipes
+#recipes	240	44	7	6	3	3	ShapedRecipes
+#recipes	241	182	0	6	3	3	ShapedRecipes
+#recipes	242	126	0	6	3	3	ShapedRecipes
+#recipes	243	126	2	6	3	3	ShapedRecipes
+#recipes	244	126	1	6	3	3	ShapedRecipes
+#recipes	245	126	3	6	3	3	ShapedRecipes
+#recipes	246	126	4	6	3	3	ShapedRecipes
+#recipes	247	126	5	6	3	3	ShapedRecipes
+#recipes	248	297	0	1	3	3	ShapedRecipes
+#recipes	249	131	0	2	3	3	ShapedRecipes
+#recipes	250	146	0	1	2	2	ShapedRecipes
+#recipes	251	24	1	1	2	2	ShapedRecipes
+#recipes	252	179	1	1	2	2	ShapedRecipes
+#recipes	253	155	1	1	2	2	ShapedRecipes
+#recipes	254	155	2	2	2	2	ShapedRecipes
+#recipes	255	98	3	1	2	2	ShapedRecipes
+#recipes	256	171	0	3	2	2	ShapedRecipes
+#recipes	257	171	1	3	2	2	ShapedRecipes
+#recipes	258	171	2	3	2	2	ShapedRecipes
+#recipes	259	171	3	3	2	2	ShapedRecipes
+#recipes	260	171	4	3	2	2	ShapedRecipes
+#recipes	261	171	5	3	2	2	ShapedRecipes
+#recipes	262	171	6	3	2	2	ShapedRecipes
+#recipes	263	171	7	3	2	2	ShapedRecipes
+#recipes	264	171	8	3	2	2	ShapedRecipes
+#recipes	265	171	9	3	2	2	ShapedRecipes
+#recipes	266	171	10	3	2	2	ShapedRecipes
+#recipes	267	171	11	3	2	2	ShapedRecipes
+#recipes	268	171	12	3	2	2	ShapedRecipes
+#recipes	269	171	13	3	2	2	ShapedRecipes
+#recipes	270	171	14	3	2	2	ShapedRecipes
+#recipes	271	171	15	3	2	2	ShapedRecipes
+#recipes	272	340	0	1	4	4	ShapelessRecipes
+#recipes	273	386	0	1	3	3	ShapelessRecipes
+#recipes	274	280	0	4	2	2	ShapedRecipes
+#recipes	275	50	0	4	2	2	ShapedRecipes
+#recipes	276	50	0	4	2	2	ShapedRecipes
+#recipes	277	91	0	1	2	2	ShapedRecipes
+#recipes	278	342	0	1	2	2	ShapedRecipes
+#recipes	279	343	0	1	2	2	ShapedRecipes
+#recipes	280	407	0	1	2	2	ShapedRecipes
+#recipes	281	408	0	1	2	2	ShapedRecipes
+#recipes	282	69	0	1	2	2	ShapedRecipes
+#recipes	283	76	0	1	2	2	ShapedRecipes
+#recipes	284	70	0	1	2	2	ShapedRecipes
+#recipes	285	72	0	1	2	2	ShapedRecipes
+#recipes	286	148	0	1	2	2	ShapedRecipes
+#recipes	287	147	0	1	2	2	ShapedRecipes
+#recipes	288	29	0	1	2	2	ShapedRecipes
+#recipes	289	266	0	9	1	1	ShapedRecipes
+#recipes	290	265	0	9	1	1	ShapedRecipes
+#recipes	291	264	0	9	1	1	ShapedRecipes
+#recipes	292	388	0	9	1	1	ShapedRecipes
+#recipes	293	351	4	9	1	1	ShapedRecipes
+#recipes	294	331	0	9	1	1	ShapedRecipes
+#recipes	295	263	0	9	1	1	ShapedRecipes
+#recipes	296	296	0	9	1	1	ShapedRecipes
+#recipes	297	341	0	9	1	1	ShapedRecipes
+#recipes	298	371	0	9	1	1	ShapedRecipes
+#recipes	299	362	0	1	1	1	ShapedRecipes
+#recipes	300	361	0	4	1	1	ShapedRecipes
+#recipes	301	353	0	1	1	1	ShapedRecipes
+#recipes	302	5	0	4	1	1	ShapedRecipes
+#recipes	303	5	1	4	1	1	ShapedRecipes
+#recipes	304	5	2	4	1	1	ShapedRecipes
+#recipes	305	5	3	4	1	1	ShapedRecipes
+#recipes	306	5	4	4	1	1	ShapedRecipes
+#recipes	307	5	5	4	1	1	ShapedRecipes
+#recipes	308	77	0	1	1	1	ShapedRecipes
+#recipes	309	143	0	1	1	1	ShapedRecipes
+#recipes	310	351	13	4	4	4	ShapelessRecipes
+#recipes	311	282	0	1	3	3	ShapelessRecipes
+#recipes	312	400	0	1	3	3	ShapelessRecipes
+#recipes	313	376	0	1	3	3	ShapelessRecipes
+#recipes	314	351	7	3	3	3	ShapelessRecipes
+#recipes	315	351	13	3	3	3	ShapelessRecipes
+#recipes	316	385	0	3	3	3	ShapelessRecipes
+#recipes	317	385	0	3	3	3	ShapelessRecipes
+#recipes	318	378	0	1	2	2	ShapelessRecipes
+#recipes	319	98	1	1	2	2	ShapelessRecipes
+#recipes	320	48	0	1	2	2	ShapelessRecipes
+#recipes	321	1	1	1	2	2	ShapelessRecipes
+#recipes	322	1	5	2	2	2	ShapelessRecipes
+#recipes	323	35	0	1	2	2	ShapelessRecipes
+#recipes	324	35	1	1	2	2	ShapelessRecipes
+#recipes	325	35	2	1	2	2	ShapelessRecipes
+#recipes	326	35	3	1	2	2	ShapelessRecipes
+#recipes	327	35	4	1	2	2	ShapelessRecipes
+#recipes	328	35	5	1	2	2	ShapelessRecipes
+#recipes	329	35	6	1	2	2	ShapelessRecipes
+#recipes	330	35	7	1	2	2	ShapelessRecipes
+#recipes	331	35	8	1	2	2	ShapelessRecipes
+#recipes	332	35	9	1	2	2	ShapelessRecipes
+#recipes	333	35	10	1	2	2	ShapelessRecipes
+#recipes	334	35	11	1	2	2	ShapelessRecipes
+#recipes	335	35	12	1	2	2	ShapelessRecipes
+#recipes	336	35	13	1	2	2	ShapelessRecipes
+#recipes	337	35	14	1	2	2	ShapelessRecipes
+#recipes	338	35	15	1	2	2	ShapelessRecipes
+#recipes	339	351	9	2	2	2	ShapelessRecipes
+#recipes	340	351	14	2	2	2	ShapelessRecipes
+#recipes	341	351	10	2	2	2	ShapelessRecipes
+#recipes	342	351	8	2	2	2	ShapelessRecipes
+#recipes	343	351	7	2	2	2	ShapelessRecipes
+#recipes	344	351	12	2	2	2	ShapelessRecipes
+#recipes	345	351	6	2	2	2	ShapelessRecipes
+#recipes	346	351	5	2	2	2	ShapelessRecipes
+#recipes	347	351	13	2	2	2	ShapelessRecipes
+#recipes	348	259	0	1	2	2	ShapelessRecipes
+#recipes	349	381	0	1	2	2	ShapelessRecipes
+#recipes	350	377	0	2	1	1	ShapelessRecipes
+#recipes	351	351	11	1	1	1	ShapelessRecipes
+#recipes	352	351	1	1	1	1	ShapelessRecipes
+#recipes	353	351	15	3	1	1	ShapelessRecipes
+#recipes	354	351	12	1	1	1	ShapelessRecipes
+#recipes	355	351	13	1	1	1	ShapelessRecipes
+#recipes	356	351	7	1	1	1	ShapelessRecipes
+#recipes	357	351	1	1	1	1	ShapelessRecipes
+#recipes	358	351	14	1	1	1	ShapelessRecipes
+#recipes	359	351	7	1	1	1	ShapelessRecipes
+#recipes	360	351	9	1	1	1	ShapelessRecipes
+#recipes	361	351	7	1	1	1	ShapelessRecipes
+#recipes	362	351	11	2	1	1	ShapelessRecipes
+#recipes	363	351	13	2	1	1	ShapelessRecipes
+#recipes	364	351	1	2	1	1	ShapelessRecipes
+#recipes	365	351	9	2	1	1	ShapelessRecipes

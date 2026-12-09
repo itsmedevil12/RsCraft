@@ -309,7 +309,11 @@ pub fn blocks() -> &'static [BlockFacts] {
 
 /// Look a block up by id. Item ids are not in this table.
 pub fn block(id: ItemId) -> Option<&'static BlockFacts> {
-    BLOCKS.iter().find(|facts| facts.id == id)
+    BLOCKS.iter().find(|facts| facts.id == id).or_else(|| {
+        crate::generated::BLOCK_FACTS_ALL
+            .iter()
+            .find(|facts| facts.id == id)
+    })
 }
 
 #[cfg(test)]
