@@ -62,7 +62,7 @@ fn main() {
         let chunk_x = read_i32(&bytes, offset);
         let chunk_z = read_i32(&bytes, offset + 4);
         let block_at = offset + 8;
-        let offset_next = block_at + 65536 * 2;
+        let offset_next = block_at + 65536 * 2 + 256; // blocks then the 256 biome bytes
 
         // The 10x10 biome grid the density field blends, at 1:4 resolution.
         let grid = biomes.get_ints(chunk_x * 4 - 2, chunk_z * 4 - 2, 10, 10);
@@ -143,7 +143,11 @@ fn main() {
     );
     print!("  distribution     ");
     for (error, count) in height_histogram.iter().enumerate() {
-        let label = if error == 8 { "8+".to_string() } else { error.to_string() };
+        let label = if error == 8 {
+            "8+".to_string()
+        } else {
+            error.to_string()
+        };
         print!("{label}:{count} ");
     }
     println!();
