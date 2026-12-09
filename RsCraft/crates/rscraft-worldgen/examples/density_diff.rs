@@ -180,7 +180,9 @@ fn main() {
                     if ref_water > 0 {
                         big_water += 1;
                     }
-                    if error > 0 {
+                    // Direction, not magnitude: positive means the reference's top is
+                    // above this crate's.
+                    if ref_top > mine_top {
                         big_sign.0 += 1;
                     } else {
                         big_sign.1 += 1;
@@ -232,7 +234,7 @@ fn main() {
     println!(
         "columns off by 8+ : {big_total}, of which {big_water} have water above the reference surface"
     );
-    println!("  reference higher than mine: {}   lower: {}", big_sign.0, big_sign.1);
+    println!("  reference top above mine: {}   below: {}", big_sign.0, big_sign.1);
     println!("  by biome: {bigs:?}");
     let mut rows: Vec<(i32, u64, u64)> = by_biome.into_iter().map(|(k, (ok, n))| (k, ok, n)).collect();
     rows.sort_by(|a, b| (a.1 * b.2).cmp(&(b.1 * a.2)));
