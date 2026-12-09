@@ -59,6 +59,7 @@ pub mod simplex;
 pub mod surface_layers;
 pub mod png;
 pub mod random;
+pub mod ravines_gen;
 pub mod surface;
 pub mod terrain;
 

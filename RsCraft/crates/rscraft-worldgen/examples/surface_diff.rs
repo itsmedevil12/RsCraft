@@ -150,6 +150,7 @@ fn main() {
         // Caves are opt-in while unverified: WITH_CAVES=1 runs the carver.
         if std::env::var_os("WITH_CAVES").is_some() {
             rscraft_worldgen::caves_gen::carve(seed, chunk_x, chunk_z, &mut blocks, &biome_map);
+            rscraft_worldgen::ravines_gen::carve(seed, chunk_x, chunk_z, &mut blocks);
         }
 
         for y in 0..WORLD_HEIGHT {
