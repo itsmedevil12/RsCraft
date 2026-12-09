@@ -26,10 +26,14 @@ pub enum Screen {
     Language,
     ResourcePacks,
     Snooper,
+    Escape,
+    SurvivalInventory,
+    CreativeInventory,
+    Hud,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 12] = [
+    pub const ALL: [Screen; 16] = [
         Screen::Title,
         Screen::SelectWorld,
         Screen::Multiplayer,
@@ -42,6 +46,10 @@ impl Screen {
         Screen::Language,
         Screen::ResourcePacks,
         Screen::Snooper,
+        Screen::Escape,
+        Screen::SurvivalInventory,
+        Screen::CreativeInventory,
+        Screen::Hud,
     ];
 
     pub fn file_name(self) -> &'static str {
@@ -58,6 +66,10 @@ impl Screen {
             Screen::Language => "language",
             Screen::ResourcePacks => "resource-packs",
             Screen::Snooper => "snooper",
+            Screen::Escape => "escape",
+            Screen::SurvivalInventory => "survival-inventory",
+            Screen::CreativeInventory => "creative-inventory",
+            Screen::Hud => "hud",
         }
     }
 }
@@ -83,6 +95,14 @@ pub struct UiState {
     pub velocities: BTreeMap<&'static str, f32>,
     /// The list currently being dragged.
     pub dragging: Option<&'static str>,
+    /// Survival/creative inventory contents.
+    pub inventory: rscraft_items::inventory::Inventory,
+    /// HUD values (health, hunger, XP, fade, creative flag).
+    pub hud: crate::widgets::Hud,
+    /// Slot id with a selection highlight, e.g. `inv_hotbar_8`.
+    pub inventory_selected: Option<String>,
+    /// Selected creative tab index.
+    pub creative_tab: usize,
 }
 
 impl Default for UiState {
@@ -99,6 +119,10 @@ impl Default for UiState {
             sliders: BTreeMap::new(),
             velocities: BTreeMap::new(),
             dragging: None,
+            inventory: crate::content::sample_inventory(),
+            hud: crate::widgets::Hud::default(),
+            inventory_selected: Some("inv_hotbar_8".to_owned()),
+            creative_tab: 0,
         }
     }
 }
@@ -229,6 +253,10 @@ pub fn build(
         Screen::Language => language(&mut ctx),
         Screen::ResourcePacks => resource_packs(&mut ctx),
         Screen::Snooper => snooper(&mut ctx),
+        Screen::Escape => escape(&mut ctx),
+        Screen::SurvivalInventory => survival_inventory(&mut ctx),
+        Screen::CreativeInventory => creative_inventory(&mut ctx),
+        Screen::Hud => hud(&mut ctx),
     }
     ScreenOutput {
         list: ctx.list,
@@ -404,6 +432,42 @@ impl Ctx<'_> {
             cursor += self.set.font.line_height() + 1.0;
         }
         cursor
+    }
+
+    /// Vanilla container face: light gray with a dark bevel.
+    fn container_panel(&mut self, rect: Rect) {
+        let face = Color::rgb(0xC6, 0xC6, 0xC6);
+        self.list.rect(rect.x, rect.y, rect.w, rect.h, face);
+        self.list.rect(rect.x, rect.y, rect.w, 1.0, Color::WHITE);
+        self.list.rect(rect.x, rect.y, 1.0, rect.h, Color::WHITE);
+        self.list.rect(
+            rect.x,
+            rect.bottom() - 2.0,
+            rect.w,
+            2.0,
+            Color::rgb(0x55, 0x55, 0x55),
+        );
+        self.list.rect(
+            rect.right() - 2.0,
+            rect.y,
+            2.0,
+            rect.h,
+            Color::rgb(0x55, 0x55, 0x55),
+        );
+        self.list.rect(
+            rect.x + 1.0,
+            rect.bottom() - 1.0,
+            rect.w - 2.0,
+            1.0,
+            Color::rgb(0x37, 0x37, 0x37),
+        );
+        self.list.rect(
+            rect.right() - 1.0,
+            rect.y + 1.0,
+            1.0,
+            rect.h - 1.0,
+            Color::rgb(0x37, 0x37, 0x37),
+        );
     }
 
     fn panel(&mut self, rect: Rect) {
@@ -1376,4 +1440,445 @@ fn snooper(ctx: &mut Ctx<'_>) {
         true,
     );
     ctx.button("done", right, ctx.h - 32.0, 150.0, 20.0, "Done", true);
+}
+
+fn escape(ctx: &mut Ctx<'_>) {
+    ctx.background();
+    ctx.list
+        .rect(0.0, 0.0, ctx.w, ctx.h, Color::rgba(0, 0, 0, 140));
+    ctx.text_center(ctx.h * 0.25 - 12.0, "Game menu", theme::TEXT);
+    let wide = 200.0;
+    let half = 98.0;
+    let x = (ctx.w - wide) * 0.5;
+    let gap = 4.0;
+    ctx.button("back", x, ctx.h * 0.33, wide, 20.0, "Back to Game", true);
+    ctx.button(
+        "achievements",
+        x,
+        ctx.h * 0.43,
+        half,
+        20.0,
+        "Achievements",
+        true,
+    );
+    ctx.button(
+        "statistics",
+        x + half + gap,
+        ctx.h * 0.43,
+        half,
+        20.0,
+        "Statistics",
+        true,
+    );
+    ctx.button("options", x, ctx.h * 0.63, half, 20.0, "Options...", true);
+    // 1.8 disables Open to LAN when the integrated server cannot publish.
+    ctx.button(
+        "lan",
+        x + half + gap,
+        ctx.h * 0.63,
+        half,
+        20.0,
+        "Open to LAN",
+        false,
+    );
+    ctx.button(
+        "save_quit",
+        x,
+        ctx.h * 0.73,
+        wide,
+        20.0,
+        "Save and Quit to Title",
+        true,
+    );
+}
+
+fn inventory_slot(
+    ctx: &mut Ctx<'_>,
+    id: &str,
+    rect: Rect,
+    stack: Option<rscraft_items::stack::ItemStack>,
+) {
+    let hovered = rect.contains(ctx.pointer);
+    if hovered {
+        ctx.list.rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            Color::rgba(255, 255, 255, 70),
+        );
+    }
+    if ctx
+        .state
+        .inventory_selected
+        .as_deref()
+        .is_some_and(|selected| selected == id)
+    {
+        ctx.list
+            .rect(rect.x, rect.y, rect.w, 1.0, Color::rgba(255, 255, 255, 180));
+        ctx.list.rect(
+            rect.x,
+            rect.bottom() - 1.0,
+            rect.w,
+            1.0,
+            Color::rgba(255, 255, 255, 180),
+        );
+    }
+    if let Some(stack) = stack {
+        crate::widgets::draw_stack(&mut ctx.list, ctx.set, rect, stack.item(), stack.count());
+    }
+    ctx.hits.push(Hit {
+        id: id.to_owned(),
+        rect,
+        enabled: true,
+    });
+}
+
+fn survival_inventory(ctx: &mut Ctx<'_>) {
+    ctx.background();
+    let panel = Rect::new(
+        ((ctx.w - 176.0) * 0.5).floor(),
+        ((ctx.h - 166.0) * 0.5).floor(),
+        176.0,
+        166.0,
+    );
+    if let Some(tex) = ctx.set.inventory {
+        if let Some(texture) = ctx.set.get(tex) {
+            let (tw, th) = (texture.width as f32, texture.height as f32);
+            ctx.list.quad(
+                tex,
+                panel.x,
+                panel.y,
+                panel.w,
+                panel.h,
+                [0.0, 0.0, panel.w / tw, panel.h / th],
+                Color::WHITE,
+            );
+        }
+    } else {
+        ctx.panel(panel);
+    }
+
+    // Armour: boots, leggings, chestplate, helmet (flat slots 36..39).
+    // rscraft-items stores armour boots-first; vanilla draws helmet first.
+    for (index, slot) in [39usize, 38, 37, 36].iter().enumerate() {
+        let rect = Rect::new(
+            panel.x + 8.0,
+            panel.y + 8.0 + index as f32 * 18.0,
+            18.0,
+            18.0,
+        );
+        inventory_slot(
+            ctx,
+            &format!("inv_armor_{index}"),
+            rect,
+            ctx.state.inventory.get(*slot),
+        );
+    }
+
+    // Player preview: a simple Steve-shaped silhouette, no Mojang skin pixels.
+    let preview = Rect::new(panel.x + 26.0, panel.y + 8.0, 52.0, 72.0);
+    ctx.list
+        .rect(preview.x, preview.y, preview.w, preview.h, Color::BLACK);
+    let skin = Color::rgb(0xC6, 0x9C, 0x6D);
+    let shirt = Color::rgb(0x00, 0xAF, 0xAF);
+    let pants = Color::rgb(0x3B, 0x3B, 0x8B);
+    let cx = preview.x + preview.w * 0.5;
+    ctx.list.rect(cx - 4.0, preview.y + 8.0, 8.0, 8.0, skin);
+    ctx.list.rect(cx - 4.0, preview.y + 16.0, 8.0, 12.0, shirt);
+    ctx.list.rect(cx - 8.0, preview.y + 16.0, 4.0, 12.0, shirt);
+    ctx.list.rect(cx + 4.0, preview.y + 16.0, 4.0, 12.0, shirt);
+    ctx.list.rect(cx - 4.0, preview.y + 28.0, 8.0, 12.0, pants);
+    ctx.list.rect(
+        cx - 4.0,
+        preview.y + 40.0,
+        4.0,
+        8.0,
+        Color::rgb(0x30, 0x30, 0x30),
+    );
+    ctx.list
+        .rect(cx, preview.y + 40.0, 4.0, 8.0, Color::rgb(0x30, 0x30, 0x30));
+
+    // Crafting 2x2, arrow, result.
+    ctx.text(
+        panel.x + 97.0,
+        panel.y + 6.0,
+        "Crafting",
+        Color::rgb(0x40, 0x40, 0x40),
+    );
+    for (index, (dx, dy)) in [(0.0, 0.0), (18.0, 0.0), (0.0, 18.0), (18.0, 18.0)]
+        .iter()
+        .enumerate()
+    {
+        let rect = Rect::new(panel.x + 98.0 + dx, panel.y + 18.0 + dy, 18.0, 18.0);
+        inventory_slot(ctx, &format!("inv_craft_{index}"), rect, None);
+    }
+    let result = Rect::new(panel.x + 154.0, panel.y + 28.0, 18.0, 18.0);
+    inventory_slot(ctx, "inv_result", result, None);
+
+    // Main inventory 3x9 then the hotbar row.
+    for row in 0..3 {
+        for col in 0..9 {
+            let flat = 9 + row * 9 + col;
+            let rect = Rect::new(
+                panel.x + 8.0 + col as f32 * 18.0,
+                panel.y + 84.0 + row as f32 * 18.0,
+                18.0,
+                18.0,
+            );
+            inventory_slot(
+                ctx,
+                &format!("inv_main_{flat}"),
+                rect,
+                ctx.state.inventory.get(flat),
+            );
+        }
+    }
+    for col in 0..9 {
+        let rect = Rect::new(
+            panel.x + 8.0 + col as f32 * 18.0,
+            panel.y + 142.0,
+            18.0,
+            18.0,
+        );
+        inventory_slot(
+            ctx,
+            &format!("inv_hotbar_{col}"),
+            rect,
+            ctx.state.inventory.get(col),
+        );
+    }
+}
+
+fn creative_tab_sprite(ctx: &mut Ctx<'_>, rect: Rect, selected: bool, bottom: bool) {
+    if let Some(tex) = ctx.set.tabs {
+        if let Some(texture) = ctx.set.get(tex) {
+            let (tw, th) = (texture.width as f32, texture.height as f32);
+            let v = match (selected, bottom) {
+                (false, false) => 0.0,
+                (true, false) => 32.0,
+                (false, true) => 64.0,
+                (true, true) => 96.0,
+            };
+            let u = 28.0;
+            ctx.list.quad(
+                tex,
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                [u / tw, v / th, (u + 28.0) / tw, (v + 28.0) / th],
+                Color::WHITE,
+            );
+            return;
+        }
+    }
+    let color = if selected {
+        theme::BUTTON_LIGHT
+    } else {
+        theme::BUTTON
+    };
+    ctx.list.rect(rect.x, rect.y, rect.w, rect.h, color);
+    ctx.list
+        .rect(rect.x, rect.y, rect.w, 1.0, theme::PANEL_BORDER);
+}
+
+fn creative_inventory(ctx: &mut Ctx<'_>) {
+    ctx.background();
+    let panel = Rect::new(
+        ((ctx.w - 195.0) * 0.5).floor(),
+        ((ctx.h - 136.0) * 0.5).floor(),
+        195.0,
+        136.0,
+    );
+    ctx.container_panel(panel);
+
+    let tab = crate::content::TABS
+        .get(ctx.state.creative_tab)
+        .unwrap_or(&crate::content::TABS[0]);
+    ctx.text(
+        panel.x + 8.0,
+        panel.y + 7.0,
+        tab.title,
+        Color::rgb(0x40, 0x40, 0x40),
+    );
+
+    // Tabs: five in the top row, five in the bottom, plus the two special
+    // tabs from the reference (search and saved hotbars) after the gap.
+    for index in 0..crate::content::TABS.len() {
+        let column = index % 5;
+        let bottom = index >= 5;
+        let x = panel.x + column as f32 * 28.0;
+        let y = if bottom {
+            panel.y + 136.0 - 4.0
+        } else {
+            panel.y - 28.0
+        };
+        let rect = Rect::new(x, y, 28.0, 28.0);
+        let selected = ctx.state.creative_tab == index;
+        creative_tab_sprite(ctx, rect, selected, bottom);
+        if let Some(icon) = ctx.set.item_icon(crate::content::TABS[index].icon) {
+            ctx.list.quad(
+                icon,
+                x + 6.0,
+                y + if bottom { 10.0 } else { 6.0 },
+                16.0,
+                16.0,
+                [0.0, 0.0, 1.0, 1.0],
+                Color::WHITE,
+            );
+        }
+        ctx.hits.push(Hit {
+            id: format!("tab_{index}"),
+            rect,
+            enabled: true,
+        });
+    }
+    for (index, id) in ["search", "saved_hotbars"].iter().enumerate() {
+        let bottom = index == 1;
+        let x = panel.x + 168.0;
+        let y = if bottom {
+            panel.y + 132.0
+        } else {
+            panel.y - 28.0
+        };
+        let rect = Rect::new(x, y, 28.0, 28.0);
+        creative_tab_sprite(ctx, rect, false, bottom);
+        if bottom {
+            if let Some(icon) = ctx.set.item_icon(rscraft_items::item::ItemId::CHEST) {
+                ctx.list.quad(
+                    icon,
+                    x + 6.0,
+                    y + 10.0,
+                    16.0,
+                    16.0,
+                    [0.0, 0.0, 1.0, 1.0],
+                    Color::WHITE,
+                );
+            }
+        } else {
+            // No magnifier sprite exists in the jar; a centred question mark
+            // marks the search tab without embedding artwork.
+            let width = ctx.set.font.width("?", 1.0);
+            ctx.list
+                .text(x + (28.0 - width) * 0.5, y + 10.0, "?", Color::WHITE);
+        }
+        ctx.hits.push(Hit {
+            id: (*id).to_owned(),
+            rect,
+            enabled: true,
+        });
+    }
+
+    // 9x5 grid, scrolled a row at a time.
+    let rows = crate::content::TABS[ctx.state.creative_tab]
+        .items
+        .len()
+        .div_ceil(9)
+        .max(1);
+    let viewport = 90.0;
+    let max = ((rows as f32 - 5.0) * 18.0).max(0.0);
+    let scroll = ctx.state.scroll("creative").clamp(0.0, max);
+    let grid = Rect::new(panel.x + 9.0, panel.y + 18.0, 162.0, viewport);
+    // Every visible slot is drawn, even when the tab has fewer items than fit.
+    for row in 0..5 {
+        for col in 0..9 {
+            let rect = Rect::new(
+                grid.x + col as f32 * 18.0,
+                grid.y + row as f32 * 18.0,
+                18.0,
+                18.0,
+            );
+            crate::widgets::draw_slot(&mut ctx.list, ctx.set, rect, false);
+        }
+    }
+    for row in 0..rows {
+        for col in 0..9 {
+            let index = row * 9 + col;
+            if index >= tab.items.len() {
+                continue;
+            }
+            let rect = Rect::new(
+                grid.x + col as f32 * 18.0,
+                grid.y + row as f32 * 18.0 - scroll,
+                18.0,
+                18.0,
+            );
+            if rect.bottom() <= grid.y || rect.y >= grid.bottom() {
+                continue;
+            }
+            let hovered = rect.contains(ctx.pointer);
+            if hovered {
+                ctx.list.rect(
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h,
+                    Color::rgba(255, 255, 255, 80),
+                );
+            }
+            crate::widgets::draw_stack(&mut ctx.list, ctx.set, rect, tab.items[index], 1);
+            let clipped = Rect::new(
+                rect.x,
+                rect.y.max(grid.y),
+                rect.w,
+                (rect.bottom().min(grid.bottom()) - rect.y.max(grid.y)).max(0.0),
+            );
+            ctx.hits.push(Hit {
+                id: format!("creative_{index}"),
+                rect: clipped,
+                enabled: true,
+            });
+        }
+    }
+
+    if max > 0.0 {
+        let track = Rect::new(panel.x + 175.0, panel.y + 18.0, 12.0, 112.0);
+        ctx.list.rect(
+            track.x,
+            track.y,
+            track.w,
+            track.h,
+            Color::rgb(0x55, 0x55, 0x55),
+        );
+        let thumb_h = (112.0 * viewport / (rows as f32 * 18.0)).clamp(16.0, 112.0);
+        let thumb_y = track.y + (track.h - thumb_h) * (scroll / max);
+        ctx.list.rect(
+            track.x + 2.0,
+            thumb_y,
+            track.w - 4.0,
+            thumb_h,
+            theme::BUTTON_LIGHT,
+        );
+    }
+
+    for col in 0..9 {
+        let rect = Rect::new(
+            panel.x + 9.0 + col as f32 * 18.0,
+            panel.y + 112.0,
+            18.0,
+            18.0,
+        );
+        crate::widgets::draw_slot(&mut ctx.list, ctx.set, rect, false);
+        if let Some(stack) = ctx.state.inventory.get(col) {
+            crate::widgets::draw_stack(&mut ctx.list, ctx.set, rect, stack.item(), stack.count());
+        }
+        ctx.hits.push(Hit {
+            id: format!("creative_hotbar_{col}"),
+            rect,
+            enabled: true,
+        });
+    }
+}
+
+fn hud(ctx: &mut Ctx<'_>) {
+    ctx.background();
+    crate::widgets::draw_hud(
+        &mut ctx.list,
+        ctx.set,
+        ctx.w,
+        ctx.h,
+        &ctx.state.inventory,
+        &ctx.state.hud,
+    );
 }

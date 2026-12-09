@@ -73,6 +73,14 @@ pub struct TextureSet {
     pub icons: HashMap<String, TextureId>,
     pub source: Source,
     unicode: Option<UnicodeFont>,
+    /// `gui/container/inventory.png` (176x166 panel and slot art).
+    pub inventory: Option<TextureId>,
+    /// `gui/icons.png` (hearts, hunger, XP bar, crosshair).
+    pub hud_icons: Option<TextureId>,
+    /// `gui/container/creative_inventory/tabs.png`.
+    pub tabs: Option<TextureId>,
+    block_icons: RefCell<HashMap<String, Option<TextureId>>>,
+    flat_icons: RefCell<HashMap<String, Option<TextureId>>>,
 }
 
 impl TextureSet {
@@ -131,6 +139,26 @@ impl TextureSet {
             "assets/minecraft/textures/gui/title/background/panorama_0.png",
         )? {
             set.panorama = Some(set.add("panorama", image));
+        }
+        for (field, path) in [
+            (
+                "inventory",
+                "assets/minecraft/textures/gui/container/inventory.png",
+            ),
+            ("hud", "assets/minecraft/textures/gui/icons.png"),
+            (
+                "tabs",
+                "assets/minecraft/textures/gui/container/creative_inventory/tabs.png",
+            ),
+        ] {
+            if let Some(image) = read_png(&mut jar, path)? {
+                let id = set.add(field, image);
+                match field {
+                    "inventory" => set.inventory = Some(id),
+                    "hud" => set.hud_icons = Some(id),
+                    _ => set.tabs = Some(id),
+                }
+            }
         }
 
         let font = match read_png(&mut jar, "assets/minecraft/textures/font/ascii.png")? {
@@ -203,6 +231,11 @@ impl TextureSet {
             icons: HashMap::new(),
             source: Source::Fallback,
             unicode: None,
+            inventory: None,
+            hud_icons: None,
+            tabs: None,
+            block_icons: RefCell::new(HashMap::new()),
+            flat_icons: RefCell::new(HashMap::new()),
         }
     }
 
@@ -256,7 +289,7 @@ impl TextureSet {
         )
     }
 
-    fn add(&self, name: &str, image: rscraft_assets::Image) -> TextureId {
+    pub(crate) fn add(&self, name: &str, image: rscraft_assets::Image) -> TextureId {
         let mut textures = self.textures.borrow_mut();
         let id = TextureId(textures.len() as u16);
         textures.push(Texture {
@@ -298,6 +331,50 @@ impl TextureSet {
             // the same 8 px line as the ASCII atlas, as 1.8 does.
             cell: 8.0,
         })
+    }
+
+    /// Read one entry from the client jar (no fallback).
+    pub(crate) fn read_jar_bytes(&self, path: &str) -> Option<Vec<u8>> {
+        let Source::Jar(jar_path) = &self.source else {
+            return None;
+        };
+        let mut jar = Jar::open(jar_path).ok()?;
+        jar.try_read(path).ok().flatten()
+    }
+
+    /// Icon for any item: a baked isometric block or a flat sprite.
+    pub fn item_icon(&self, item: rscraft_items::item::ItemId) -> Option<TextureId> {
+        if let Some(model) = crate::content::block_model(item) {
+            return self.block_icon(model);
+        }
+        let name = rscraft_items::name(item);
+        let path = crate::content::sprite_path(item)?;
+        self.flat_icon(name, &path)
+    }
+
+    /// Bake and cache a block model icon. Called once per model.
+    pub fn block_icon(&self, model: &str) -> Option<TextureId> {
+        if let Some(cached) = self.block_icons.borrow().get(model) {
+            return *cached;
+        }
+        let id = crate::icons3d::bake_block_icon(self, model).map(|image| self.add(model, image));
+        self.block_icons.borrow_mut().insert(model.to_owned(), id);
+        id
+    }
+
+    /// Load and cache a flat item/block sprite.
+    pub fn flat_icon(&self, name: &str, path: &str) -> Option<TextureId> {
+        if let Some(cached) = self.flat_icons.borrow().get(path) {
+            return *cached;
+        }
+        let id = self
+            .read_jar_bytes(&format!("assets/minecraft/textures/{path}"))
+            .and_then(|bytes| {
+                let image = decode_png(&bytes).ok()?.first_frame();
+                Some(self.add(name, image))
+            });
+        self.flat_icons.borrow_mut().insert(path.to_owned(), id);
+        id
     }
 
     fn ensure_unicode_page(&self, page: u8) -> Option<TextureId> {

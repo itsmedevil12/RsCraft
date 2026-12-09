@@ -15,8 +15,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod content;
 pub mod draw;
 pub mod font;
+pub mod icons3d;
 pub mod raster;
 pub mod scale;
 pub mod screens;

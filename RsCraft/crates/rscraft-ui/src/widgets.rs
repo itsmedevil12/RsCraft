@@ -849,3 +849,259 @@ mod hotbar_tests {
         assert!(hotbar.rect.bottom() <= scale.height);
     }
 }
+
+/// The 18x18 slot art from `inventory.png`, or a flat bevel without the jar.
+pub fn draw_slot(list: &mut DrawList, set: &TextureSet, rect: Rect, highlight: bool) {
+    let slot_uv = [7.0, 83.0, 18.0, 18.0];
+    if let Some(tex) = set.inventory {
+        if let Some(texture) = set.get(tex) {
+            let (tw, th) = (texture.width as f32, texture.height as f32);
+            list.quad(
+                tex,
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                [
+                    slot_uv[0] / tw,
+                    slot_uv[1] / th,
+                    (slot_uv[0] + slot_uv[2]) / tw,
+                    (slot_uv[1] + slot_uv[3]) / th,
+                ],
+                Color::WHITE,
+            );
+        }
+    } else {
+        list.rect(rect.x, rect.y, rect.w, rect.h, Color::rgb(0x37, 0x37, 0x37));
+        list.rect(
+            rect.x + 1.0,
+            rect.y + 1.0,
+            rect.w - 2.0,
+            rect.h - 2.0,
+            Color::rgb(0x8B, 0x8B, 0x8B),
+        );
+    }
+    if highlight {
+        list.rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            Color::rgba(255, 255, 255, 90),
+        );
+    }
+}
+
+/// A stack in an 18x18 slot: 16x16 icon, count at the bottom-right.
+pub fn draw_stack(
+    list: &mut DrawList,
+    set: &TextureSet,
+    rect: Rect,
+    item: rscraft_items::item::ItemId,
+    count: u8,
+) {
+    if let Some(icon) = set.item_icon(item) {
+        list.quad(
+            icon,
+            rect.x + 1.0,
+            rect.y + 1.0,
+            16.0,
+            16.0,
+            [0.0, 0.0, 1.0, 1.0],
+            Color::WHITE,
+        );
+    } else {
+        list.rect(
+            rect.x + 2.0,
+            rect.y + 2.0,
+            14.0,
+            14.0,
+            Color::rgb(0x7A, 0x6A, 0x4A),
+        );
+    }
+    if count > 1 {
+        let text = count.to_string();
+        let width = set.font.width(&text, 1.0);
+        list.text(rect.x + 17.0 - width, rect.y + 10.0, text, Color::WHITE);
+    }
+}
+
+/// Survival HUD values. The caller animates `name_alpha`.
+#[derive(Clone, Copy, Debug)]
+pub struct Hud {
+    pub health: f32,
+    pub hunger: f32,
+    pub xp: f32,
+    pub level: u8,
+    pub name_alpha: f32,
+    pub show_hunger: bool,
+    pub creative: bool,
+    /// Seconds the name stays fully opaque before fading.
+    pub name_hold: f32,
+}
+
+impl Default for Hud {
+    fn default() -> Self {
+        Self {
+            health: 20.0,
+            hunger: 20.0,
+            xp: 0.45,
+            level: 0,
+            name_alpha: 1.0,
+            show_hunger: true,
+            creative: false,
+            name_hold: 2.0,
+        }
+    }
+}
+
+impl Hud {
+    /// Advance the item-name fade. Call once per frame.
+    pub fn tick(&mut self, dt: f32) {
+        if self.name_hold > 0.0 {
+            self.name_hold = (self.name_hold - dt).max(0.0);
+        } else if self.name_alpha > 0.0 {
+            self.name_alpha = (self.name_alpha - dt).max(0.0);
+        }
+    }
+}
+
+fn hud_sprite(
+    list: &mut DrawList,
+    set: &TextureSet,
+    src: [f32; 4],
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+) {
+    let Some(tex) = set.hud_icons else {
+        return;
+    };
+    let Some(texture) = set.get(tex) else {
+        return;
+    };
+    let (tw, th) = (texture.width as f32, texture.height as f32);
+    list.quad(
+        tex,
+        x,
+        y,
+        w,
+        h,
+        [
+            src[0] / tw,
+            src[1] / th,
+            (src[0] + src[2]) / tw,
+            (src[1] + src[3]) / th,
+        ],
+        Color::WHITE,
+    );
+}
+
+/// Draw the survival HUD: crosshair, hotbar, hearts, hunger, XP and the fading
+/// selected-item name.
+pub fn draw_hud(
+    list: &mut DrawList,
+    set: &TextureSet,
+    w: f32,
+    h: f32,
+    inventory: &rscraft_items::inventory::Inventory,
+    hud: &Hud,
+) {
+    // Crosshair: two white bars with a one-pixel dark shadow.
+    let (cx, cy) = (w * 0.5, h * 0.5);
+    list.rect(cx - 4.5, cy - 0.5, 9.0, 1.0, Color::BLACK);
+    list.rect(cx - 0.5, cy - 4.5, 1.0, 9.0, Color::BLACK);
+    list.rect(cx - 4.0, cy - 0.5, 8.0, 1.0, Color::WHITE);
+    list.rect(cx - 0.5, cy - 4.0, 1.0, 8.0, Color::WHITE);
+
+    let mut hotbar = Hotbar::at_bottom(w, h);
+    hotbar.selected = inventory.selected_slot() as usize;
+    for slot in 0..9 {
+        hotbar.items[slot] = inventory.get(slot).map(|stack| {
+            let mut icon = ItemIcon::colored(Color::WHITE, Some(u32::from(stack.count())));
+            icon.texture = set.item_icon(stack.item());
+            icon
+        });
+    }
+    hotbar.draw(list, set);
+
+    if hud.creative {
+        return;
+    }
+
+    let left = (w - 182.0) * 0.5;
+    let bar_y = h - 32.0;
+    hud_sprite(list, set, [0.0, 64.0, 182.0, 5.0], left, bar_y, 182.0, 5.0);
+    let filled = (182.0 * hud.xp.clamp(0.0, 1.0)).max(0.0);
+    if filled > 0.0 {
+        hud_sprite(list, set, [0.0, 69.0, 182.0, 5.0], left, bar_y, filled, 5.0);
+    }
+    if hud.level > 0 {
+        let text = hud.level.to_string();
+        let width = set.font.width(&text, 1.0);
+        list.text(
+            w * 0.5 - width * 0.5,
+            bar_y - 7.0,
+            text,
+            Color::rgb(0x80, 0xFF, 0x20),
+        );
+    }
+
+    let hearts = (hud.health / 2.0).ceil() as usize;
+    for index in 0..10 {
+        let x = left + index as f32 * 8.0;
+        let y = h - 39.0;
+        hud_sprite(list, set, [16.0, 0.0, 9.0, 9.0], x, y, 9.0, 9.0);
+        if index < hearts {
+            let half = hud.health < (index as f32 * 2.0 + 2.0);
+            let src = if half {
+                [61.0, 0.0, 9.0, 9.0]
+            } else {
+                [52.0, 0.0, 9.0, 9.0]
+            };
+            hud_sprite(list, set, src, x, y, 9.0, 9.0);
+        }
+    }
+
+    if hud.show_hunger {
+        let start = w * 0.5 + 11.0;
+        let shanks = (hud.hunger / 2.0).ceil() as usize;
+        for index in 0..10 {
+            let x = start + index as f32 * 8.0;
+            let y = h - 39.0;
+            hud_sprite(list, set, [16.0, 27.0, 9.0, 9.0], x, y, 9.0, 9.0);
+            if index < shanks {
+                let half = hud.hunger < (index as f32 * 2.0 + 2.0);
+                let src = if half {
+                    [61.0, 27.0, 9.0, 9.0]
+                } else {
+                    [52.0, 27.0, 9.0, 9.0]
+                };
+                hud_sprite(list, set, src, x, y, 9.0, 9.0);
+            }
+        }
+    }
+
+    if hud.name_alpha > 0.01 {
+        if let Some(stack) = inventory.held() {
+            let name = crate::content::display_name(stack.item());
+            let width = set.font.width(&name, 1.0);
+            let alpha = (hud.name_alpha.clamp(0.0, 1.0) * 255.0) as u8;
+            list.text(
+                w * 0.5 - width * 0.5,
+                h - 59.0,
+                name,
+                Color::rgba(255, 255, 255, alpha),
+            );
+        }
+    }
+}
+
+impl ItemIcon {
+    pub fn for_stack(set: &TextureSet, stack: rscraft_items::stack::ItemStack) -> Self {
+        let mut icon = Self::colored(Color::WHITE, Some(u32::from(stack.count())));
+        icon.texture = set.item_icon(stack.item());
+        icon
+    }
+}

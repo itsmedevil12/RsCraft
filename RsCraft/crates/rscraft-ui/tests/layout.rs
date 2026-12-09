@@ -23,7 +23,9 @@ fn every_screen_builds_at_three_sizes_and_hits_stay_on_screen() {
         for screen in Screen::ALL {
             let output = build(screen, &set, &state, size);
             assert!(!output.list.is_empty(), "{screen:?} drew nothing");
-            assert!(output.hits.len() >= 2, "{screen:?} has no controls");
+            if screen != Screen::Hud {
+                assert!(output.hits.len() >= 2, "{screen:?} has no controls");
+            }
             for hit in &output.hits {
                 assert!(
                     hit.rect.x >= 0.0
@@ -265,4 +267,189 @@ fn hotbar_uses_the_189_pixel_geometry() {
     let scale = UiScale::fit(854.0, 480.0);
     assert_eq!(scale.factor.fract(), 0.0, "one integer GUI scale");
     assert!((hotbar.rect.w - 182.0).abs() < 0.01);
+}
+
+fn hit_ids(output: &rscraft_ui::screens::ScreenOutput) -> Vec<String> {
+    output.hits.iter().map(|hit| hit.id.clone()).collect()
+}
+
+#[test]
+fn escape_menu_matches_the_189_rows_and_disables_lan() {
+    let set = jar_or_fallback();
+    let state = UiState::default();
+    let output = build(Screen::Escape, &set, &state, (854.0, 480.0));
+    for id in [
+        "back",
+        "achievements",
+        "statistics",
+        "options",
+        "lan",
+        "save_quit",
+    ] {
+        assert!(hit_ids(&output).contains(&(id.to_owned())), "{id}");
+    }
+    let lan = output.hits.iter().find(|hit| hit.id == "lan").unwrap();
+    assert!(!lan.enabled, "Open to LAN is greyed out");
+    let back = output.hits.iter().find(|hit| hit.id == "back").unwrap();
+    let achievements = output
+        .hits
+        .iter()
+        .find(|hit| hit.id == "achievements")
+        .unwrap();
+    let statistics = output
+        .hits
+        .iter()
+        .find(|hit| hit.id == "statistics")
+        .unwrap();
+    assert!((back.rect.w - 200.0).abs() < 0.01);
+    assert!((achievements.rect.w - 98.0).abs() < 0.01);
+    assert!((statistics.rect.x - (achievements.rect.right() + 4.0)).abs() < 0.01);
+    assert!(achievements.rect.y > back.rect.bottom());
+    let options = output.hits.iter().find(|hit| hit.id == "options").unwrap();
+    assert!(options.rect.y > achievements.rect.bottom() + 20.0);
+}
+
+#[test]
+fn survival_inventory_has_vanilla_slots_and_no_offhand() {
+    let set = jar_or_fallback();
+    let state = UiState::default();
+    let output = build(Screen::SurvivalInventory, &set, &state, (854.0, 480.0));
+    let ids = hit_ids(&output);
+    for index in 0..4 {
+        assert!(ids.contains(&format!("inv_armor_{index}")));
+    }
+    for index in 0..4 {
+        assert!(ids.contains(&format!("inv_craft_{index}")));
+    }
+    assert_eq!(
+        ids.iter().filter(|id| id.starts_with("inv_main_")).count(),
+        27
+    );
+    assert_eq!(
+        ids.iter()
+            .filter(|id| id.starts_with("inv_hotbar_"))
+            .count(),
+        9
+    );
+    assert!(ids.contains(&"inv_result".to_owned()));
+    assert!(!ids.iter().any(|id| id.contains("offhand")));
+    // The hotbar row sits below the main grid.
+    let main = output
+        .hits
+        .iter()
+        .find(|hit| hit.id == "inv_main_26")
+        .unwrap();
+    let hotbar = output
+        .hits
+        .iter()
+        .find(|hit| hit.id == "inv_hotbar_0")
+        .unwrap();
+    assert!(hotbar.rect.y > main.rect.y);
+}
+
+#[test]
+fn creative_inventory_is_data_driven_and_has_a_9x5_grid() {
+    let set = jar_or_fallback();
+    let state = UiState::default();
+    assert_eq!(rscraft_ui::content::TABS[0].title, "Building Blocks");
+    assert!(rscraft_ui::content::TABS[0].items.len() >= 20);
+    let output = build(Screen::CreativeInventory, &set, &state, (854.0, 480.0));
+    let ids = hit_ids(&output);
+    for index in 0..rscraft_ui::content::TABS.len() {
+        assert!(ids.contains(&format!("tab_{index}")), "tab {index}");
+    }
+    assert_eq!(
+        ids.iter()
+            .filter(|id| id.starts_with("creative_hotbar_"))
+            .count(),
+        9
+    );
+    assert_eq!(
+        rscraft_ui::content::TABS[0].items.len(),
+        ids.iter()
+            .filter(|id| id.starts_with("creative_") && !id.contains("hotbar"))
+            .count()
+    );
+    // Empty grid cells are still drawn: 45 slots, not only the 23 items.
+    let slot_quads = output
+        .list
+        .commands
+        .iter()
+        .filter(|command| matches!(command, rscraft_ui::DrawCommand::Quad { .. }))
+        .count();
+    assert!(slot_quads > 45);
+}
+
+#[test]
+fn block_icons_are_isometric_and_cached() {
+    let set = jar_or_fallback();
+    if !matches!(set.source, rscraft_ui::texture::Source::Jar(_)) {
+        return;
+    }
+    let stone = rscraft_items::item::ItemId::STONE;
+    let stick = rscraft_items::item::ItemId::STICK;
+    let block = set.item_icon(stone).expect("stone icon");
+    assert_eq!(block, set.item_icon(stone).expect("cached"), "built once");
+    let stick_icon = set.item_icon(stick).expect("stick icon");
+    assert_ne!(block, stick_icon);
+    let texture = set.get(block).expect("icon texture");
+    assert_eq!(texture.width, 32);
+    let alpha = |x: u32, y: u32| texture.pixels[((y * 32 + x) * 4 + 3) as usize];
+    // An isometric cube leaves the four corners transparent.
+    for (x, y) in [(0, 0), (31, 0), (0, 31), (31, 31)] {
+        assert_eq!(alpha(x, y), 0, "corner {x},{y} is opaque");
+    }
+    assert!(alpha(16, 16) > 0, "icon centre is empty");
+}
+
+#[test]
+fn hud_draws_bars_crosshair_and_item_name() {
+    let set = jar_or_fallback();
+    let state = UiState::default();
+    let output = build(Screen::Hud, &set, &state, (854.0, 480.0));
+    assert!(output.list.commands.iter().any(|command| matches!(
+        command,
+        rscraft_ui::DrawCommand::Text { text, .. } if text == "Oak Wood Planks"
+    )));
+    let mut quiet = UiState::default();
+    quiet.hud.name_alpha = 0.0;
+    let without = build(Screen::Hud, &set, &quiet, (854.0, 480.0));
+    assert!(!without.list.commands.iter().any(|command| matches!(
+        command,
+        rscraft_ui::DrawCommand::Text { text, .. } if text == "Oak Wood Planks"
+    )));
+    // Hearts, hunger and XP use the icons texture.
+    let icons = set.hud_icons.expect("icons.png");
+    let quads = output
+        .list
+        .commands
+        .iter()
+        .filter(|command| matches!(command, rscraft_ui::DrawCommand::Quad { texture, .. } if *texture == icons))
+        .count();
+    assert!(quads >= 23, "only {quads} HUD sprites");
+}
+
+#[test]
+fn phone_hit_areas_are_at_least_48_dp() {
+    let set = jar_or_fallback();
+    let state = UiState::default();
+    for size in [(1080.0, 2340.0), (2340.0, 1080.0)] {
+        for screen in [
+            Screen::Escape,
+            Screen::SurvivalInventory,
+            Screen::CreativeInventory,
+        ] {
+            let output = build(screen, &set, &state, size);
+            let factor = output.scale.factor;
+            for hit in &output.hits {
+                assert!(
+                    hit.rect.w * factor >= 48.0 - 0.01 && hit.rect.h * factor >= 48.0 - 0.01,
+                    "{screen:?} {} is {}x{} dp",
+                    hit.id,
+                    hit.rect.w * factor,
+                    hit.rect.h * factor
+                );
+            }
+        }
+    }
 }

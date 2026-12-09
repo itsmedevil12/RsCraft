@@ -36,6 +36,27 @@ fn main() {
         );
     }
 
+    // Phone-sized renders for the touch layouts.
+    for screen in [
+        Screen::Escape,
+        Screen::SurvivalInventory,
+        Screen::CreativeInventory,
+        Screen::Hud,
+    ] {
+        let size = (1080.0, 2340.0);
+        let output = build(screen, &set, &state, size);
+        let mut raster = Raster::new(size.0 as u32, size.1 as u32, Color::BLACK);
+        raster.draw(&output.list, &set, output.scale);
+        let path = out.join(format!("{}-phone.png", screen.file_name()));
+        raster.write_png(&path).expect("write png");
+        println!(
+            "{} (scale {}, {} hits)",
+            path.display(),
+            output.scale.factor,
+            output.hits.len()
+        );
+    }
+
     // A HUD mockup with the hotbar and item icons.
     {
         let mut list = DrawList::new();
