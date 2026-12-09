@@ -263,6 +263,21 @@ fn carve_cell(random: &mut JavaRandom, chunk_x: i32, chunk_z: i32, carve_x: i32,
     carve.walk(seed, x, y, z, thickness, yaw, pitch, 0, 0, 3.0);
 }
 
+/// The seed `func_73153_a` uses for a chunk's decoration.
+///
+/// Two `nextLong` draws off a random seeded with the world seed, each forced odd with
+/// `/ 2 * 2 + 1`, then combined with the chunk coordinates. The oddness matters: it
+/// makes the multiplier invertible so neighbouring chunks decorrelate.
+pub fn populate_seed(world_seed: i64, chunk_x: i32, chunk_z: i32) -> i64 {
+    let mut random = JavaRandom::new(world_seed);
+    let a = random.next_long() / 2 * 2 + 1;
+    let b = random.next_long() / 2 * 2 + 1;
+    i64::from(chunk_x)
+        .wrapping_mul(a)
+        .wrapping_add(i64::from(chunk_z).wrapping_mul(b))
+        ^ world_seed
+}
+
 /// Carves ravines into `chunk_x, chunk_z`, after the caves as the provider does.
 pub fn carve(world_seed: i64, chunk_x: i32, chunk_z: i32, blocks: &mut [Block]) {
     let mut seed_random = JavaRandom::new(world_seed);
