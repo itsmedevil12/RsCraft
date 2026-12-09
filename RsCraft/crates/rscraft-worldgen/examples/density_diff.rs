@@ -17,9 +17,12 @@ use rscraft_worldgen::{CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT};
 const ID_AIR: u16 = 0;
 const ID_STONE: u16 = 1;
 const ID_WATER: u16 = 9;
-/// Blocks that are neither terrain nor water: plants, logs, leaves, flowers.
+/// Blocks that are neither terrain nor water: plants, logs, leaves, flowers, and the
+/// snow layer that sits on top of cold terrain. These come from populate or from the
+/// surface stage's own decoration, and the density pass never places them, so the
+/// height comparison must not count them.
 fn is_vegetation(id: u16) -> bool {
-    matches!(id, 17 | 18 | 31 | 32 | 37 | 38 | 106 | 111 | 161 | 175)
+    matches!(id, 17 | 18 | 31 | 32 | 37 | 38 | 78 | 106 | 111 | 161 | 175)
 }
 
 fn read_i32(bytes: &[u8], at: usize) -> i32 {
@@ -58,6 +61,8 @@ fn main() {
     let mut water_shared = 0u64;
 
     let mut by_biome: std::collections::HashMap<i32, (u64, u64)> = std::collections::HashMap::new();
+    let mut big_top_ids: std::collections::HashMap<u16, u64> = std::collections::HashMap::new();
+    let mut big_solid_below: std::collections::HashMap<u16, u64> = std::collections::HashMap::new();
     let mut big_chunks: std::collections::HashMap<(i32, i32), u64> = std::collections::HashMap::new();
     let mut big_by_biome: std::collections::HashMap<i32, u64> = std::collections::HashMap::new();
     let mut big_water = 0u64;
@@ -134,6 +139,24 @@ fn main() {
                 let biome_here = biome_grid[(local_x / 4 + 2) + (local_z / 4 + 2) * 10];
                 if error >= 8 {
                     *big_chunks.entry((chunk_x, chunk_z)).or_default() += 1;
+                    // What the reference actually has at its top, and the highest
+                    // block below it that terrain and surface generation can make.
+                    let mut top_id = 0u16;
+                    let mut below_id = 0u16;
+                    for y in (0..WORLD_HEIGHT).rev() {
+                        let at = block_at + ((y << 8) | (local_z << 4) | local_x) * 2;
+                        let id = u16::from_le_bytes([bytes[at], bytes[at + 1]]) >> 4;
+                        if id != ID_AIR {
+                            if top_id == 0 {
+                                top_id = id;
+                            } else if !is_vegetation(id) && id != ID_WATER {
+                                below_id = id;
+                                break;
+                            }
+                        }
+                    }
+                    *big_top_ids.entry(top_id).or_default() += 1;
+                    *big_solid_below.entry(below_id).or_default() += 1;
                     *big_by_biome.entry(biome_here).or_default() += 1;
                     big_total += 1;
                     if ref_water > 0 {
@@ -177,6 +200,12 @@ fn main() {
     }
     println!();
     println!();
+    let mut tops: Vec<(u16, u64)> = big_top_ids.into_iter().collect();
+    tops.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut belows: Vec<(u16, u64)> = big_solid_below.into_iter().collect();
+    belows.sort_by(|a, b| b.1.cmp(&a.1));
+    println!("reference top block id in the 8+ columns: {tops:?}");
+    println!("highest solid below it: {belows:?}");
     let mut worst_chunks: Vec<((i32, i32), u64)> = big_chunks.into_iter().collect();
     worst_chunks.sort_by(|a, b| b.1.cmp(&a.1));
     println!("chunks carrying the 8+ columns: {:?}", &worst_chunks[..worst_chunks.len().min(6)]);
