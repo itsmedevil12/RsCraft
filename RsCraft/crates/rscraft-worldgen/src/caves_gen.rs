@@ -26,6 +26,9 @@ const ID_WATER: u16 = 9;
 const ID_MYCELIUM: u16 = 110;
 const ID_HARDENED_CLAY: u16 = 159;
 const ID_RED_SANDSTONE: u16 = 179;
+const ID_STAINED_CLAY: u16 = 172;
+const ID_SNOW_LAYER: u16 = 78;
+const ID_FLOWING_WATER: u16 = 8;
 
 /// Carve counters, for the diagnostic.
 pub mod log {
@@ -64,13 +67,27 @@ fn index(x: i32, y: i32, z: i32) -> usize {
 }
 
 /// `func_175793_a`: whether the carver may replace this block.
-fn replaceable(id: u16, neighbour: u16) -> bool {
-    match id {
-        ID_STONE | ID_DIRT | ID_GRASS | ID_MYCELIUM | ID_SANDSTONE | ID_RED_SANDSTONE
-        | ID_HARDENED_CLAY => true,
-        ID_SAND | ID_GRAVEL => neighbour != ID_WATER,
-        _ => false,
-    }
+///
+/// The decompiled listing names eleven fields and mangles the sand/gravel clause. The
+/// ids are from `probe/CaveBlocks.java`: stone 1, grass 2, dirt 3, sand 12, gravel 13,
+/// sandstone 24, snow layer 78, mycelium 110, hardened clay 159, stained clay 172,
+/// red sandstone 179. Sand and gravel are unconditional; the material test in the
+/// original is on the block itself, which is never water.
+fn replaceable(id: u16) -> bool {
+    matches!(
+        id,
+        ID_STONE
+            | ID_GRASS
+            | ID_DIRT
+            | ID_SAND
+            | ID_GRAVEL
+            | ID_SANDSTONE
+            | ID_SNOW_LAYER
+            | ID_MYCELIUM
+            | ID_HARDENED_CLAY
+            | ID_STAINED_CLAY
+            | ID_RED_SANDSTONE
+    )
 }
 
 /// The state of one `func_175792_a` call: the target chunk plus its biome tops.
@@ -220,7 +237,7 @@ impl Carve<'_> {
                         for zz in low_z..high_z {
                             for gy in (low_y - 1..=high_y).rev() {
                                 let block = self.get(yy, gy, zz);
-                                if block == ID_WATER {
+                                if block == ID_WATER || block == ID_FLOWING_WATER {
                                     wet = true;
                                 }
                                 if block == ID_LAVA && gy != low_y - 1 && gy != high_y - 1 {
@@ -245,11 +262,10 @@ impl Carve<'_> {
                                         let ny = (f64::from(gy - 1) + 0.5 - y) / vertical;
                                         if ny > -0.7 && nx * nx + ny * ny + nz * nz < 1.0 {
                                             let above = self.get(cx, gy - 1, cz);
-                                            let current = self.get(cx, gy, cz);
                                             if above == ID_GRASS || above == ID_MYCELIUM {
                                                 broke_surface = true;
                                             }
-                                            if replaceable(above, current) {
+                                            if replaceable(above) {
                                                 log::CARVED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                                 if gy - 1 < 10 {
                                                     self.set(cx, gy - 1, cz, ID_LAVA);
@@ -331,7 +347,9 @@ pub fn carve(world_seed: i64, chunk_x: i32, chunk_z: i32, blocks: &mut [Block], 
     for i in chunk_x - RANGE..=chunk_x + RANGE {
         for j in chunk_z - RANGE..=chunk_z + RANGE {
             let mut random = JavaRandom::new(world_seed);
-            random.set_seed(i64::from(i) * long_a ^ i64::from(j) * long_b ^ world_seed);
+            random.set_seed(
+                i64::from(i).wrapping_mul(long_a) ^ i64::from(j).wrapping_mul(long_b) ^ world_seed,
+            );
             carve_cell(&mut random, chunk_x, chunk_z, i, j, &mut carve);
         }
     }
