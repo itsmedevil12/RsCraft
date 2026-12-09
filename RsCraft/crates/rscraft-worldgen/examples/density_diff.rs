@@ -58,6 +58,10 @@ fn main() {
     let mut water_shared = 0u64;
 
     let mut by_biome: std::collections::HashMap<i32, (u64, u64)> = std::collections::HashMap::new();
+    let mut big_by_biome: std::collections::HashMap<i32, u64> = std::collections::HashMap::new();
+    let mut big_water = 0u64;
+    let mut big_total = 0u64;
+    let mut big_sign: (u64, u64) = (0, 0);
     let mut offset = 20usize;
     for _ in 0..count {
         let chunk_x = read_i32(&bytes, offset);
@@ -126,7 +130,20 @@ fn main() {
                     height_error_total += i64::from(error);
                 }
                 height_histogram[(error.min(8) as usize).min(8)] += 1;
-                let entry = by_biome.entry(biome_grid[(local_x / 4 + 2) + (local_z / 4 + 2) * 10]).or_insert((0, 0));
+                let biome_here = biome_grid[(local_x / 4 + 2) + (local_z / 4 + 2) * 10];
+                if error >= 8 {
+                    *big_by_biome.entry(biome_here).or_default() += 1;
+                    big_total += 1;
+                    if ref_water > 0 {
+                        big_water += 1;
+                    }
+                    if error > 0 {
+                        big_sign.0 += 1;
+                    } else {
+                        big_sign.1 += 1;
+                    }
+                }
+                let entry = by_biome.entry(biome_here).or_insert((0, 0));
                 entry.1 += 1;
                 if error == 0 {
                     entry.0 += 1;
@@ -158,6 +175,13 @@ fn main() {
     }
     println!();
     println!();
+    let mut bigs: Vec<(i32, u64)> = big_by_biome.into_iter().collect();
+    bigs.sort_by(|a, b| b.1.cmp(&a.1));
+    println!(
+        "columns off by 8+ : {big_total}, of which {big_water} have water above the reference surface"
+    );
+    println!("  reference higher than mine: {}   lower: {}", big_sign.0, big_sign.1);
+    println!("  by biome: {bigs:?}");
     let mut rows: Vec<(i32, u64, u64)> = by_biome.into_iter().map(|(k, (ok, n))| (k, ok, n)).collect();
     rows.sort_by(|a, b| (a.1 * b.2).cmp(&(b.1 * a.2)));
     println!("per biome (worst five by share of columns wrong)");
