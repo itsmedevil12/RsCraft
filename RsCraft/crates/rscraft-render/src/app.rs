@@ -222,6 +222,43 @@ fn mc_yaw_degrees(camera_yaw: f32) -> f32 {
     (std::f32::consts::PI - camera_yaw).to_degrees()
 }
 
+/// Convert a right-positive control axis (D, or a rightward stick) into
+/// vanilla's `moveStrafing`, which is positive to the **left**.
+fn physics_strafe(strafe: f32) -> f32 {
+    -strafe
+}
+
+/// One-line summary of the light the mesh will draw with. A mean near 0 means
+/// faces were not meshed against a lit engine; a full-sky count of 0 in daytime
+/// is the same bug.
+fn log_mesh_light(mesh: &Mesh, when: &str) {
+    if mesh.vertices.is_empty() {
+        return;
+    }
+    let mut sum = 0u64;
+    let mut full = 0usize;
+    let mut block_max = 0u8;
+    let mut color = [0u64; 3];
+    for v in &mesh.vertices {
+        sum += u64::from(v.light[0]);
+        if v.light[0] >= 15 {
+            full += 1;
+        }
+        block_max = block_max.max(v.light[1]);
+        for (sum, channel) in color.iter_mut().zip(&v.color[..3]) {
+            *sum += u64::from(*channel);
+        }
+    }
+    let n = mesh.vertices.len();
+    log::info!(
+        "light ({when}): {n} vertices, sky mean {:.1}, full-sky {full}, block max {block_max}, color mean ({:.0},{:.0},{:.0})",
+        sum as f64 / n as f64,
+        color[0] as f64 / n as f64,
+        color[1] as f64 / n as f64,
+        color[2] as f64 / n as f64
+    );
+}
+
 struct State {
     window: Arc<Window>,
     backend: WgpuBackend,
@@ -411,6 +448,7 @@ impl State {
                     self.lit.len(),
                     self.lighting.threads()
                 );
+                log_mesh_light(&self.meshes.combined(), "initial");
             }
         }
     }
@@ -1056,6 +1094,7 @@ impl ApplicationHandler for App {
                                 &state.light,
                             );
                             let combined = state.meshes.combined();
+                            log_mesh_light(&combined, "textured");
                             if let Err(e) = state.backend.set_mesh(&combined) {
                                 log::error!("set_mesh: {e}");
                             }
@@ -1125,7 +1164,9 @@ impl ApplicationHandler for App {
                     } else {
                         MoveInput {
                             forward,
-                            strafe,
+                            // Vanilla `moveStrafing` is positive to the *left*;
+                            // the keyboard and stick are positive to the right.
+                            strafe: physics_strafe(strafe),
                             jump: state.keys.space || state.touch.jump(),
                             sneak: state.keys.ctrl || state.touch.sneak(),
                             sprint: state.keys.shift || state.touch.sprint(),
@@ -1589,5 +1630,13 @@ mod tests {
             external
         );
         assert_eq!(cache_base_from(None, None, temp.clone()), temp);
+    }
+
+    #[test]
+    fn moving_right_is_negative_vanilla_strafing() {
+        // D or a rightward stick is +1 here but must be -1 for the physics.
+        assert_eq!(physics_strafe(1.0), -1.0);
+        assert_eq!(physics_strafe(-0.5), 0.5);
+        assert_eq!(physics_strafe(0.0), 0.0);
     }
 }

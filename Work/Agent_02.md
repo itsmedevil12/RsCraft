@@ -481,5 +481,57 @@ remaining device-specific risk is the resume-time surface recreation on GLES
 (untested on Mali); it is now logged, and wgpu validation errors there no longer
 abort the process.
 
+## Task 6 — Touch controls inverted, and daytime too dark (fixed)
+
+Both reported on a real phone after the black-screen fix. Reproduced on the
+x86_64 API 34 emulator with the same build path.
+
+### Strafing was mirrored
+
+Vanilla's `moveStrafing` (`Input::strafe` in `rscraft-physics`) is **positive to
+the left**; the keyboard and the touch stick are both written **positive to the
+right** (`Keys::strafe_axis`, `TouchInput::movement`). Passing the value through
+unchanged made D and a rightward stick move left.
+
+- `app.rs`: `physics_strafe(strafe) = -strafe`, used only when building the
+  physics `MoveInput`; the fly camera keeps right-positive input.
+- Test `moving_right_is_negative_vanilla_strafing` pins the sign.
+
+### Daytime was ~20% brightness
+
+`vs_terrain` scales the `[u8; 2]` light to 0..=1 (`light * 17.0`, so 15 becomes
+1.0), but `fs_terrain` divided it by 15 again:
+
+```wgsl
+let level = max(in.light.x / 15.0 * sky_scale, in.light.y / 15.0);
+```
+
+At full sky that is `1/15 = 0.067`, so `brightness = 0.15 + 0.85 * 0.067 =
+0.21` even at noon. The double scale is removed:
+
+```wgsl
+let level = max(in.light.x * sky_scale, in.light.y);
+```
+
+Diagnosis used one-shot startup logs (`light (textured): ... sky mean 15.0`,
+colour mean) and temporary shader returns for the light attribute and the texel;
+the texel and light were correct, which pointed at the fragment arithmetic
+rather than the atlas or the light engine.
+
+### Verification
+
+- Emulator screenshot before/after (same camera, same full daylight): mean
+  grass-texel output was `[27, 32, 21]`, now **`[84, 110, 52]`**, which matches
+  `grass_top` 147 × tint `(145,189,89)` ÷ 255 = `[84, 109, 51]`.
+- Added `worker_baked_chunks_light_the_mesh_after_install`, which bakes on the
+  pool, installs into the main-thread engine and checks the mesh reaches
+  `[15, 0]` sky light; it passes.
+- Full `rscraft-render` suite: 102 lib + 3 + 10 + 5 tests pass; clippy and fmt
+  clean.
+- arm64 APK rebuilt after the fix.
+
+No Mali hardware was available; the changes are renderer/input arithmetic and
+were verified on the emulator and in CPU tests.
+
 # Session
 - npx -y free-pi-cli@latest --session 01a254b1-ba1a-700c-9216-3e8a805a758b

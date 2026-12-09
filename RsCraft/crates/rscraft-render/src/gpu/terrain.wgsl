@@ -68,8 +68,10 @@ fn fs_terrain(in: VsOut) -> @location(0) vec4<f32> {
     }
     // 1.8's light curve, flattened: a face with no light keeps a little
     // ambient so shape stays readable, full light is unchanged.
+    // `vs_terrain` already scaled both components to 0..=1 (15 * 17 / 255),
+    // so they must not be divided by 15 again.
     let sky_scale = mix(0.2, 1.0, globals.params.x);
-    let level = max(in.light.x / 15.0 * sky_scale, in.light.y / 15.0);
+    let level = max(in.light.x * sky_scale, in.light.y);
     let brightness = 0.15 + 0.85 * level;
     var rgb = tex.rgb * in.color.rgb * brightness;
     if srgb_target > 0.5 {

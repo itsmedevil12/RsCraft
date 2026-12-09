@@ -75,3 +75,50 @@ fn the_light_source_handles_outside_the_world() {
     assert_eq!(LightSource::light(&light, 0, 300, 0), (15, 0));
     assert_eq!(LightSource::light(&light, -100, 5, -100), (15, 0));
 }
+
+#[test]
+fn worker_baked_chunks_light_the_mesh_after_install() {
+    // The app path: bake on the pool, install into the main-thread engine, then
+    // mesh with that engine. If the installed chunks lost their interior sky
+    // light, the surface would render with brightness 0.15 (the reported "too
+    // dark in daylight" bug).
+    use rscraft_render::lighting::{Baked, LightingPool};
+    use std::time::{Duration, Instant};
+
+    let world = rscraft_world::flat::flat_world(2);
+    let snap = snapshot(&world);
+    let mut pool = LightingPool::new(2).expect("light workers");
+    let mut wanted = world.chunks().map(|c| (c.x(), c.z())).collect::<Vec<_>>();
+    wanted.sort();
+    for (x, z) in &wanted {
+        pool.request(snap.clone(), *x, *z);
+    }
+
+    let mut light = LightEngine::new();
+    let mut installed = 0;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while installed < wanted.len() {
+        match pool.poll() {
+            Some(Baked::Chunk(b)) => {
+                light.install_chunk(&world, b.pos, b.light);
+                installed += 1;
+            }
+            Some(Baked::Failed(pos)) => panic!("bake failed for {pos:?}"),
+            None if Instant::now() > deadline => panic!("workers stalled"),
+            None => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
+
+    let mesh = mesh_world_with_light(&world, None, &light);
+    let tops = mesh
+        .vertices
+        .iter()
+        .filter(|v| v.pos[1] == 6.0)
+        .collect::<Vec<_>>();
+    assert!(!tops.is_empty());
+    assert!(
+        tops.iter().all(|v| v.light == [15, 0]),
+        "open-sky vertices lost their light after worker install: first is {:?}",
+        tops.first().map(|v| v.light)
+    );
+}
