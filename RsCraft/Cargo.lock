@@ -1685,6 +1685,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rscraft-entity"
+version = "0.1.0"
+dependencies = [
+ "rscraft-items",
+ "rscraft-physics",
+ "rscraft-world",
+ "rscraft-worldgen",
+]
+
+[[package]]
 name = "rscraft-items"
 version = "0.1.0"
 dependencies = [
