@@ -229,15 +229,26 @@ fn carve_cell(random: &mut JavaRandom, chunk_x: i32, chunk_z: i32, carve_x: i32,
     if random.next_int_bound(50) != 0 {
         return;
     }
-    let x = f64::from(carve_x * 16 + random.next_int_bound(16));
+    let start_x = carve_x * 16 + random.next_int_bound(16);
     let height_root = random.next_int_bound(40) + 8;
-    let y = f64::from(random.next_int_bound(height_root) + 20);
-    let z = f64::from(carve_z * 16 + random.next_int_bound(16));
+    let start_y = random.next_int_bound(height_root) + 20;
+    let start_z = carve_z * 16 + random.next_int_bound(16);
+    let x = f64::from(start_x);
+    let y = f64::from(start_y);
+    let z = f64::from(start_z);
 
     let yaw = random.next_float() * std::f32::consts::PI * 2.0;
     let pitch = (random.next_float() - 0.5) * 2.0 / 8.0;
     let thickness = (random.next_float() * 2.0 + random.next_float()) * 2.0;
     let seed = random.next_long();
+    if std::env::var_os("CAVE_DEBUG").is_some() {
+        eprintln!(
+            "RAVINEARGS {carve_x},{carve_z},{sx},{sy},{sz},{thickness:.6},{yaw:.6},{pitch:.6},{seed}",
+            sx = x as i32,
+            sy = y as i32,
+            sz = z as i32
+        );
+    }
     carve.walk(seed, x, y, z, thickness, yaw, pitch, 0, 0, 3.0);
 }
 
