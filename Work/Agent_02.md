@@ -1,12 +1,38 @@
 # Agent 02 — Work log
 
-Session scope: two feature tasks in the RsCraft workspace (Minecraft Java
-1.8.9-alike). Everything below is what I changed, why, how it was verified, and
-the caveats/decisions worth knowing. Commits are on `main`.
+Session scope: the RsCraft workspace (a Minecraft Java 1.8.9-alike in Rust):
+the physics crate, block editing and shapes, the 1.8.9 Anvil save crate, the
+texture/Android first-run path, a read-only review and its fixes, the Android
+black-screen and control/lighting fixes, and wiring the save game. Everything
+below is what I changed, why, how it was verified, and the caveats/decisions
+worth knowing. Commits are on `main`.
 
-Environment: Rust 1.95.0, edition 2024, workspace lints `unsafe_code = "deny"`.
-Android SDK at `$HOME/android-sdk`; emulator `emulator-5554` (API 34, SwiftShader
-Vulkan). Cargo must be run with `$HOME/.cargo/bin` on `PATH`.
+Environment: Rust 1.95.0, edition 2024, workspace lints `unsafe_code = "deny"`,
+wgpu 30, winit 0.30. Android SDK at `$HOME/android-sdk`; emulator
+`emulator-5554` (x86_64 API 34, SwiftShader Vulkan, KVM). Cargo must be run with
+`$HOME/.cargo/bin` on `PATH`.
+
+## Current state
+
+| Area | State |
+|---|---|
+| Physics | 1.8.9 movement in `rscraft-physics`, 20 TPS fixed step + render interpolation, fly debug toggle |
+| World editing | break/place, slabs/stairs, 9-slot hotbar, FPS counter, inventory/crafting |
+| Textures | baked from the user's own 1.8.9 client jar; Android downloads it on first run with SHA1 check |
+| Lighting | sky + block light via `rscraft-light`, baked on two workers, daylight slider |
+| Saving | real Anvil world under `<files>/world/` (chunks + player), autosave and save on suspend/exit |
+| Android | arm64 APK `target/apk/rscraft-debug-arm64-v8a.apk`, ~60 FPS on a Mali-G72 phone |
+
+Commit trail for this log: `3e6a8e1` (editing/hotbar/FPS), `ac5f652` (save
+crate), `13b920e` (textures + Android download), `6b89379` (review fixes),
+`70aa7f5` (black-screen fix), `0a0311b` (strafe/lighting), `782dca0`
+(persistence). Builds: `cargo test -p rscraft-render -p rscraft-assets`, and
+`tools/build_apk.sh arm64-v8a` (add `APK_ABI=x86_64` for the emulator).
+
+Known gaps: inventory, daylight and game time are not saved; the world is still
+the 49-chunk flat island (no worldgen or streaming); the review's Medium/Low
+items (per-chunk memory budget, light install on the UI thread, mesh churn) are
+open in `Work/REVIEW.md`.
 
 ---
 
