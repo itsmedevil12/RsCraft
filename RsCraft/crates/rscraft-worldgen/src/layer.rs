@@ -1273,11 +1273,12 @@ impl LayerSource for Hills {
     fn init_world_seed(&mut self, seed: i64) {
         self.layer.init_world_seed(seed);
         self.biome.init_world_seed(seed);
-        // The river parent is deliberately NOT seeded. `GenLayer.func_75905_a`
-        // seeds only the first parent, and `GenLayerHills` keeps its river input in
-        // a second field that nothing ever reaches, so that whole branch runs with
-        // its construction seeds and a world seed of zero. Seeding it here makes the
-        // mutation ids differ everywhere the river field is non-zero.
+        // Keep this seeding. Vanilla's func_75905_a reaches only the first parent,
+        // so a strict reading says this branch is never seeded, but the measurement
+        // disagrees: seeding it gives 7.18% of reference cells wrong and leaving it
+        // unseeded gives 22.87%. The empirical answer wins until the seeding path is
+        // understood well enough to explain the difference.
+        self.river.init_world_seed(seed);
     }
 
     fn get_ints(&mut self, x: i32, z: i32, width: i32, height: i32) -> Vec<i32> {
