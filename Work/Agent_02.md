@@ -608,5 +608,97 @@ memory.
 Not done yet: saving the daylight slider, game time or inventory; the world
 folder uses the flat generator name and default biomes.
 
+
+## Task 8 — Renderer-independent UI crate (`rscraft-ui`)
+
+A new workspace crate reproduces the 1.8.9 screens as draw lists; it has no GPU
+or winit dependency and no Mojang pixels in git or the APK.
+
+### Structure
+
+- `draw.rs` (`Color`, `DrawCommand::{Rect,Quad,Text}`, `DrawList`),
+  `scale.rs` (`UiScale::fit`, vanilla integer factor 1..=4), `font.rs`,
+  `texture.rs`, `theme.rs`, `widgets.rs`, `raster.rs`, `screens.rs`.
+- Assets load at runtime from the cached client jar through `rscraft-assets`:
+  `widgets.png`, `options_background.png`, `title/minecraft.png`, panorama,
+  font `ascii.png`, container backgrounds, `icons.png`, creative `tabs.png`.
+  Missing jar falls back to a white texture, procedural dirt/bevel theme and a
+  public-domain `font8x8` atlas; every screen still lays out and hit-tests.
+- 13 screens: title, select world, multiplayer, options, video, controls,
+  sound, chat, skin, language, resource packs, snooper.
+- Hit rectangles live in logical GUI units, the same space as the draw list;
+  `ScreenOutput::hit` converts a physical pointer through `UiScale`.
+
+### Reference discipline
+
+- `UI_ScreenShots/*.png` are reference only. `Work/ui-reference-notes.md`
+  records per-screen geometry and is excluded through `.git/info/exclude`; no
+  screenshot or jar pixel is committed.
+- Visual QA loops through `cargo run -p rscraft-ui --example render_screens`
+  into `target/ui-preview/*.png`, which is gitignored.
+
+Commits: `da5c19b` (crate), then UI fixes below.
+
+## Task 9 — UI parity fixes and new screens
+
+### Hotbar/items, Unicode, scrolling (`e9b1489`)
+
+- Hotbar: 182x22 at `width/2-91, height-22`, 20 px slots, 16x16 items at the
+  slot origin, 24x24 selector at `-1,-1`, stack counts one pixel inside the
+  item's bottom-right with the font shadow. One integer GUI scale for hotbar,
+  items and text.
+- Slider labels draw after the knob (the handle can no longer hide glyphs).
+- Unicode: `glyph_sizes.bin` plus lazy `unicode_page_XX.png` decoding; non-ASCII
+  glyphs draw at the 8 px line height. Tests cover Azərbaycanca, Català,
+  Čeština, Cyrillic and Arabic.
+- Language selection gets a full outline; English selected by default.
+- Video settings merged into one 16-option screen with a scrolling list,
+  scrollbar and pinned Done. `ScrollArea`, `TapDrag` and
+  `UiState::{begin_drag,drag_scroll,tick_scroll}` provide touch drag with
+  inertia; tests cover scroll limits, inertia and tap-versus-drag.
+
+### 3D icons, inventories, HUD, Game menu (`0a2a00a`)
+
+- `icons3d.rs` reads `models/block/*.json` parent chains, `display.gui`
+  rotation/scale and real textures, then bakes 32x32 isometric cubes once.
+  Slabs/stairs use their model elements; flat items stay sprites.
+- Survival inventory: 176x166 container art, helmet-first armour slots mapped
+  to `rscraft-items` slots 36..39, player preview, 2x2 crafting, 3x9 main grid,
+  hotbar, hover/selection, no offhand.
+- Creative inventory at 195x136: two 5-tab rows, 9x5 grid, scrollbar, hotbar.
+- Survival HUD: crosshair, hotbar, hearts, hunger, XP and fading item label
+  (`Hud::tick`).
+- Game menu: dim overlay, Back to Game, Achievements/Statistics, Options/Open
+  to LAN (disabled), Save and Quit, with the reference's large row gap.
+- Phone checks: every interactive rect is at least 48 dp at phone scales; long
+  lists scroll.
+- `Work/ui-reference-notes.md` extended with Creative, Escape, both HUD shots
+  and Survival inventory.
+
+### Full icon table (`da3cf40`)
+
+- All icons now come from `rscraft_items::icon(item, damage)`:
+  `BlockCube` → tinted isometric cube, `Flat` → layered sprites with `Tint`,
+  `BlockModel` → model cuboids (chest/skull/banner use their real entity
+  textures), plus the real enchanted-item glint texture.
+- Icons cache by `(item, damage, glint)`; no guessed texture table remains.
+- Creative tabs classify the complete 1469-row icon table into 10 data-driven
+  tabs, with a full scrolling grid and no "?"/search placeholders.
+- Display labels use generated `item_entry`/`block_entry` names plus wood/slab
+  metadata variants, so the HUD shows "Birch Wood Planks".
+
+### Verification
+
+- `cargo test -p rscraft-ui`: 24 unit + 20 integration tests pass (icon baking
+  for every creative entry, glint, tabs, slot ids, escape gaps, HUD label,
+  phone hit sizes).
+- `cargo clippy -p rscraft-ui --all-targets --no-deps -- -D warnings` and fmt
+  clean.
+- Re-rendered desktop and phone PNGs and compared against the reference
+  screenshots; remaining differences are the 10 vs 12 creative tabs, flat
+  builtin/entity fallbacks, static glint and first-item tab icons.
+
+`rscraft-render` was not edited for the UI work.
+
 # Session
 - npx -y free-pi-cli@latest --session 01a254b1-ba1a-700c-9216-3e8a805a758b
