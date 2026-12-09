@@ -57,6 +57,7 @@ fn main() {
     let mut water_reference = 0u64;
     let mut water_shared = 0u64;
 
+    let mut by_biome: std::collections::HashMap<i32, (u64, u64)> = std::collections::HashMap::new();
     let mut offset = 20usize;
     for _ in 0..count {
         let chunk_x = read_i32(&bytes, offset);
@@ -125,6 +126,11 @@ fn main() {
                     height_error_total += i64::from(error);
                 }
                 height_histogram[(error.min(8) as usize).min(8)] += 1;
+                let entry = by_biome.entry(biome_grid[(local_x / 4 + 2) + (local_z / 4 + 2) * 10]).or_insert((0, 0));
+                entry.1 += 1;
+                if error == 0 {
+                    entry.0 += 1;
+                }
             }
         }
         offset = offset_next;
@@ -152,6 +158,12 @@ fn main() {
     }
     println!();
     println!();
+    let mut rows: Vec<(i32, u64, u64)> = by_biome.into_iter().map(|(k, (ok, n))| (k, ok, n)).collect();
+    rows.sort_by(|a, b| (a.1 * b.2).cmp(&(b.1 * a.2)));
+    println!("per biome (worst five by share of columns wrong)");
+    for (biome, ok, n) in rows.iter().rev().take(5) {
+        println!("  biome {biome:>4}  exact {ok:>5} of {n:>6} ({:.1}%)", 100.0 * *ok as f64 / *n as f64);
+    }
     println!("stone blocks");
     println!("  this crate       {stone_mine}");
     println!("  reference        {stone_reference}");

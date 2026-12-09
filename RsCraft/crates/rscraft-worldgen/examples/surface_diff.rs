@@ -50,11 +50,26 @@ fn main() {
     let seed = i64::from_le_bytes(seed);
     let count = read_i32(&bytes, 16) as usize;
 
+    // Only score chunks whose eight neighbours were all generated: a chunk on the
+    // edge of the dumped area can differ for reasons that are not this crate's fault.
+    let mut present: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
+    {
+        let mut at = 20usize;
+        for _ in 0..count {
+            present.insert((read_i32(&bytes, at), read_i32(&bytes, at + 4)));
+            at += 8 + 65536 * 2 + 256;
+        }
+    }
+    let interior = |x: i32, z: i32| {
+        (-1..=1).all(|dx| (-1..=1).all(|dz| present.contains(&(x + dx, z + dz))))
+    };
+
     let mut biomes = overworld(seed);
     biomes.init_world_seed(seed);
     let mut field = DensityField::new(seed);
     let mut blocks = vec![rscraft_worldgen::blocks::AIR; rscraft_worldgen::generate::CHUNK_VOLUME];
 
+    let mut scored = 0u64;
     let mut matching = 0u64;
     let mut total = 0u64;
     let mut pairs: HashMap<(u16, u16), u64> = HashMap::new();
@@ -76,6 +91,10 @@ fn main() {
         let grid = biomes.get_ints(chunk_x * 4 - 2, chunk_z * 4 - 2, 10, 10);
         let mut biome_grid = [0i32; 100];
         biome_grid.copy_from_slice(&grid[..100]);
+        if !interior(chunk_x, chunk_z) {
+            continue;
+        }
+        scored += 1;
         field.initialize(chunk_x, chunk_z, &biome_grid);
 
         for block in blocks.iter_mut() {
@@ -184,7 +203,7 @@ fn main() {
         );
     }
     let clean = per_chunk.iter().filter(|(_, _, m, _)| *m == 0).count();
-    println!("chunks with no mismatching block at all: {clean} of {count}");
+    println!("chunks with no mismatching block at all: {clean} of {scored} scored (interior only)");
 
     let mut worst: Vec<((u16, u16), u64)> = pairs.into_iter().collect();
     worst.sort_by(|a, b| b.1.cmp(&a.1));
